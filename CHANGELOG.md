@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Expanded README: install and first steps, what each state means, troubleshooting and privacy.
+
 ## 1.0.0
 
 - Sessions view with live state, context size and tokens per session, subagents included.
