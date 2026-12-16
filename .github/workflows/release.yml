@@ -1,0 +1,66 @@
+# Tests every pull request. On main, publishes when package.json has a version
+# the Marketplace does not have yet; other merges only run the tests.
+name: Release
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm test
+
+  release:
+    needs: test
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    concurrency: release
+    permissions:
+      contents: write # tag and GitHub release
+      id-token: write # Marketplace Trusted Publishing
+    env:
+      VSCE: npx --yes @vscode/vsce@4.1.1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Compare with the published version
+        id: version
+        run: |
+          version=$(node -p "require('./package.json').version")
+          info=$($VSCE show kazemmdev.claude-tasks --json)
+          published=$(node -p 'JSON.parse(process.argv[1]).versions[0].version' "$info")
+          echo "package.json: $version, Marketplace: $published"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$version" != "$published" ]; then echo "new=true" >> "$GITHUB_OUTPUT"; fi
+      - name: Package
+        if: steps.version.outputs.new
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          awk -v h="## $VERSION" '$0 == h {on=1; next} /^## / {on=0} on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          grep -q . "$RUNNER_TEMP/notes.md" || { echo "::error::CHANGELOG.md has no section for $VERSION"; exit 1; }
+          npm ci
+          npm run build
+          $VSCE package --out claude-tasks.vsix
+      - name: Publish to the Marketplace
+        if: steps.version.outputs.new
+        run: $VSCE publish --oidc --packagePath claude-tasks.vsix
+      - name: Tag and create the GitHub release
+        if: steps.version.outputs.new
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: gh release create "v$VERSION" claude-tasks.vsix --target "$GITHUB_SHA" --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md"
