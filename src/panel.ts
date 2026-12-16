@@ -1,63 +1,106 @@
-// The Sessions view: one row per session.
+// The Sessions view: a webview with one card per session. The page itself is
+// media/panel.js and media/panel.css; it draws what update() sends and reports clicks.
 import * as vscode from 'vscode';
-import { contextText, describe, describeState, folderOf, freshTokens, labelOf, stateOf, type Session, type State, type Tokens } from './model';
+import type { Card } from './model';
 
-const icons: Record<State, vscode.ThemeIcon> = {
-  working: new vscode.ThemeIcon('loading~spin', new vscode.ThemeColor('charts.blue')),
-  needsYou: new vscode.ThemeIcon('bell-dot', new vscode.ThemeColor('charts.yellow')),
-  ready: new vscode.ThemeIcon('circle-outline'),
-  done: new vscode.ThemeIcon('pass', new vscode.ThemeColor('charts.green')),
-  failed: new vscode.ThemeIcon('error', new vscode.ThemeColor('charts.red')),
-  stopped: new vscode.ThemeIcon('circle-slash'),
-};
+export interface Action {
+  type: 'new' | 'open' | 'changes' | 'folder' | 'github' | 'stop';
+  id?: string;
+  path?: string;
+}
 
-export class SessionsView implements vscode.TreeDataProvider<Session> {
-  sessions: Session[] = [];
-  private changed = new vscode.EventEmitter<void>();
-  readonly onDidChangeTreeData = this.changed.event;
+interface Content {
+  /** Undefined until the first read. */
+  cards?: Card[];
+  showAll?: boolean;
+  /** Why there is nothing to show. */
+  message?: string;
+}
+
+export class SessionsView implements vscode.WebviewViewProvider {
+  ready = false;
+  private view?: vscode.WebviewView;
+  private content: Content = {};
   private shown = '';
+  private badge?: vscode.ViewBadge;
 
-  constructor(private readonly contextWindow: () => number) {}
+  constructor(
+    private readonly extension: vscode.Uri,
+    private readonly onAction: (action: Action) => void,
+    private readonly onVisible: () => void,
+  ) {}
 
-  set(sessions: Session[]): void {
-    this.sessions = sessions;
-    // Redraw only on a real change: a redraw closes an open tooltip.
-    const now = JSON.stringify([sessions, this.contextWindow()]);
+  get visible(): boolean {
+    return this.view?.visible ?? false;
+  }
+
+  resolveWebviewView(view: vscode.WebviewView): void {
+    this.view = view;
+    const media = vscode.Uri.joinPath(this.extension, 'media');
+    view.webview.options = { enableScripts: true, localResourceRoots: [media] };
+    view.webview.onDidReceiveMessage((message) => {
+      if (message?.type === 'ready') {
+        this.ready = true;
+        this.shown = '';
+        this.send();
+      } else {
+        this.onAction(message);
+      }
+    });
+    view.onDidChangeVisibility(() => {
+      if (view.visible) this.onVisible();
+    });
+    view.onDidDispose(() => {
+      if (this.view !== view) return;
+      this.view = undefined;
+      this.ready = false;
+    });
+    view.webview.html = this.html(view.webview, media);
+    this.decorate();
+    this.onVisible();
+  }
+
+  update(content: Content): void {
+    this.content = { ...this.content, ...content };
+    this.decorate();
+    this.send();
+  }
+
+  setBadge(badge?: vscode.ViewBadge): void {
+    this.badge = badge;
+    this.decorate();
+  }
+
+  private decorate(): void {
+    if (!this.view) return;
+    this.view.description = this.content.showAll ? 'all projects' : undefined;
+    this.view.badge = this.badge;
+  }
+
+  private send(): void {
+    if (!this.view || !this.ready) return;
+    const now = JSON.stringify(this.content);
     if (now === this.shown) return;
     this.shown = now;
-    this.changed.fire();
+    void this.view.webview.postMessage(this.content);
   }
 
-  getChildren(parent?: Session): Session[] {
-    return parent ? [] : this.sessions;
-  }
-
-  getTreeItem(s: Session): vscode.TreeItem {
-    const item = new vscode.TreeItem(labelOf(s));
-    item.id = s.sessionId;
-    item.description = describe(s, this.contextWindow());
-    item.iconPath = icons[stateOf(s)];
-    item.tooltip = this.tooltip(s);
-    item.command = { command: 'claudeTasks.openSession', title: 'Open Terminal', arguments: [s] };
-    return item;
-  }
-
-  private tooltip(s: Session): vscode.MarkdownString {
-    const md = new vscode.MarkdownString();
-    const n = (v: number) => v.toLocaleString('en-US');
-    const row = (name: string, t: Tokens) =>
-      `| ${name} | ${n(t.input + t.cacheWrite)} | ${n(t.output)} | ${n(t.cacheRead)} |\n`;
-    md.appendText(`${s.name || labelOf(s)}\n`);
-    md.appendText(`${describeState(s)}${s.kind === 'background' ? ' (background)' : ''}\n`);
-    md.appendText(`${folderOf(s)}${s.usage?.branch ? ` (${s.usage.branch})` : ''}\n`);
-    if (s.usage) {
-      const u = s.usage;
-      md.appendText(`${u.model ?? ''} · context ${n(u.context)}`);
-      if (this.contextWindow() > 0) md.appendText(` (${contextText(u.context, this.contextWindow())})`);
-      md.appendMarkdown('\n\n| Tokens | New input | Output | Cached input |\n|:--|--:|--:|--:|\n');
-      md.appendMarkdown(row('Session', u.main) + row('Subagents', u.subagents));
-      md.appendMarkdown(`\n${n(freshTokens(u.main) + freshTokens(u.subagents))} without cached input, as in the list.`);
-    }
-    return md;
+  private html(webview: vscode.Webview, media: vscode.Uri): string {
+    const file = (name: string) => webview.asWebviewUri(vscode.Uri.joinPath(media, name));
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; script-src ${webview.cspSource}">
+<link rel="stylesheet" href="${file('panel.css')}">
+<title>Sessions</title>
+</head>
+<body>
+<main id="main"></main>
+<dialog id="details" aria-labelledby="details-title"></dialog>
+<script src="${file('panel.js')}"></script>
+</body>
+</html>`;
   }
 }

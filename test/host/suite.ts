@@ -19,6 +19,7 @@ export async function run(): Promise<void> {
   const api = await ext.activate();
   await vscode.commands.executeCommand('claudeTasks.sessions.focus');
   assert.deepEqual(api.sessions(), []);
+  await until('the panel script', () => api.panelReady());
 
   // Two sessions, each in its own terminal and worktree.
   await vscode.commands.executeCommand('claudeTasks.newSession', 'First task');
@@ -46,6 +47,8 @@ export async function run(): Promise<void> {
 
   // Its changes open as one diff.
   writeFileSync(join(a.cwd, 'a.txt'), 'three\n');
+  await until('the changes on its card', () => api.cards().find((c) => c.id === a.sessionId)?.git?.files[0]?.path === 'a.txt');
+  assert.equal(api.cards().find((c) => c.id === b.sessionId)?.git?.fileCount, 0);
   await vscode.commands.executeCommand('claudeTasks.showChanges', a);
   await until('the changes tab', () =>
     vscode.window.tabGroups.all.some((g) => g.tabs.some((t) => t.label.includes('changes'))));

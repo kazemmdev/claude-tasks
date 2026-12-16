@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { describe, inside, labelOf, parseAgents, short, stateOf, worktreeName, type Session } from '../src/model';
+import { cardOf, cardsOf, inside, labelOf, parseAgents, short, stateOf, worktreeName, type Session } from '../src/model';
 
 const session = (s: Partial<Session>): Session => ({ sessionId: 'abcdef123456', cwd: '/p', kind: 'interactive', startedAt: 1, ...s });
 const tokens = { input: 1000, cacheWrite: 2000, cacheRead: 900_000, output: 7000 };
@@ -24,11 +24,25 @@ test('label is the issue on an issue branch, else the name', () => {
   assert.equal(labelOf(session({})), 'abcdef12');
 });
 
-test('description leaves cached tokens out of the total', () => {
+test('card numbers leave cached tokens out of the total', () => {
   const s = session({ status: 'waiting', waitingFor: 'input needed', usage: { main: tokens, subagents: tokens, context: 50_000 } });
-  assert.equal(describe(s, 0), 'needs you: input needed · ctx 50k · 20k tokens');
-  assert.equal(describe(s, 200_000), 'needs you: input needed · ctx 25% · 20k tokens');
-  assert.equal(describe(session({ status: 'busy' }), 0), 'working');
+  const card = cardOf(s, 0);
+  assert.equal(card.stateText, 'needs you: input needed');
+  assert.deepEqual(card.context, { text: '50k', percent: undefined });
+  assert.equal(card.tokens?.total, '20k');
+  assert.deepEqual(cardOf(s, 200_000).context, { text: '25%', percent: 25 });
+  assert.equal(cardOf(session({}), 0).tokens, undefined);
+});
+
+test('card adds up the changes and lists at most 200 files', () => {
+  const files = Array.from({ length: 250 }, (_, i) => ({ path: `f${i}`, kind: 'modified' as const, added: 2, removed: 1 }));
+  const git = cardOf(session({ git: { branch: 'x', ahead: 1, behind: 0, files, commits: [], github: 'https://github.com/o/r/tree/x' } }), 0).git;
+  assert.deepEqual([git?.files.length, git?.fileCount, git?.added, git?.removed, git?.onGithub], [200, 250, 500, 250, true]);
+});
+
+test('sessions that need you come first', () => {
+  const list = cardsOf([session({ sessionId: 'a' }), session({ sessionId: 'b', status: 'busy' }), session({ sessionId: 'c', status: 'waiting' })], 0);
+  assert.deepEqual(list.map((c) => c.id), ['c', 'a', 'b']);
 });
 
 test('parseAgents sorts by start and drops what it cannot use', () => {

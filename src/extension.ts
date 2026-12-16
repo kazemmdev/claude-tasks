@@ -1,8 +1,8 @@
 import * as vscode from 'vscode';
-import { describeState, folderOf, inside, labelOf, stateOf, worktreeName, type Session, type State } from './model';
-import { SessionsView } from './panel';
+import { cardsOf, describeState, folderOf, inside, labelOf, stateOf, worktreeName, type Card, type Git, type Session, type State } from './model';
+import { SessionsView, type Action } from './panel';
 import {
-  canIsolate, changes, isDescendant, listAgents, mainCheckout, processParents, stopBackground, worktreePath, wouldOverwrite,
+  canIsolate, changes, isDescendant, listAgents, mainCheckout, processParents, readGit, stopBackground, worktreePath, wouldOverwrite,
 } from './system';
 import { UsageStore } from './usage';
 
@@ -12,11 +12,17 @@ const setting = <T>(key: string): T => vscode.workspace.getConfiguration('claude
 export interface Api {
   refresh(): Promise<void>;
   sessions(): Session[];
+  cards(): Card[];
+  /** The panel's own script has started. */
+  panelReady(): boolean;
 }
 
 export function activate(context: vscode.ExtensionContext): Api {
-  const view = new SessionsView(() => setting<number>('contextWindow'));
-  const tree = vscode.window.createTreeView('claudeTasks.sessions', { treeDataProvider: view });
+  const view = new SessionsView(context.extensionUri, onAction, () => void refreshGit());
+  let sessions: Session[] = [];
+  const gits = new Map<string, Git | undefined>(); // folder -> its changes
+  let gitRunning = false;
+  let gitTime = 0;
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left);
   status.command = 'claudeTasks.sessions.focus';
   const usage = new UsageStore();
@@ -41,30 +47,56 @@ export function activate(context: vscode.ExtensionContext): Api {
       found = await listAgents(setting('claudePath'));
     } catch (err) {
       const missing = (err as NodeJS.ErrnoException).code === 'ENOENT';
-      tree.message = missing
-        ? 'Claude Code was not found. Install it, or set "claudeTasks.claudePath" to its full path.'
-        : `Could not read the sessions: ${(err as Error).message}`;
+      view.update({
+        message: missing
+          ? 'Claude Code was not found. Install it, or set "claudeTasks.claudePath" to its full path.'
+          : `Could not read the sessions: ${(err as Error).message}`,
+      });
       return;
     }
-    tree.message = undefined;
     if (!showAll) {
       const mine = await projectRoots();
       found = found.filter((s) => mine.some((root) => inside(s.cwd, root)));
     }
-    const sessions = await Promise.all(found.map(async (s) => ({ ...s, usage: await usage.read(s.sessionId) })));
-    usage.keep(sessions.map((s) => s.sessionId));
+    const all = showAll;
+    const next = await Promise.all(found.map(async (s) => ({ ...s, usage: await usage.read(s.sessionId) })));
+    usage.keep(next.map((s) => s.sessionId));
     if (disposed) return;
-    view.set(sessions);
-    tree.description = showAll ? 'all projects' : undefined;
+    sessions = next;
+    draw(all);
+    if (Date.now() - gitTime > 4000) void refreshGit();
 
     const count = (state: State) => sessions.filter((s) => stateOf(s) === state).length;
     const [working, needsYou] = [count('working'), count('needsYou')];
-    tree.badge = needsYou ? { value: needsYou, tooltip: `${needsYou} session(s) need you` } : undefined;
+    view.setBadge(needsYou ? { value: needsYou, tooltip: `${needsYou} session(s) need you` } : undefined);
     status.text = `$(comment-discussion) ${working} working${needsYou ? ` $(bell-dot) ${needsYou} need you` : ''}`;
     status.tooltip = 'Claude Tasks';
     if (sessions.length) status.show();
     else status.hide();
     await notify(sessions);
+  }
+
+  const cards = () => cardsOf(sessions, setting<number>('contextWindow'));
+
+  function draw(all = showAll): void {
+    sessions = sessions.map((s) => ({ ...s, git: gits.get(folderOf(s)) }));
+    view.update({ cards: cards(), showAll: all, message: undefined });
+  }
+
+  /** Reads the changes of each session's folder, only while the panel is on screen. */
+  async function refreshGit(): Promise<void> {
+    if (gitRunning || disposed || !view.visible) return;
+    gitRunning = true;
+    try {
+      const folders = [...new Set(sessions.map(folderOf))];
+      const found = await Promise.all(folders.map((f) => readGit(f).catch(() => gits.get(f))));
+      gits.clear();
+      folders.forEach((f, i) => gits.set(f, found[i]));
+      if (!disposed) draw();
+    } finally {
+      gitRunning = false;
+      gitTime = Date.now();
+    }
   }
 
   async function notify(sessions: Session[]): Promise<void> {
@@ -171,10 +203,12 @@ export function activate(context: vscode.ExtensionContext): Api {
     void vscode.window.showInformationMessage(`${labelOf(s)} runs in a terminal outside this window.`);
   }
 
-  async function showChanges(s: Session): Promise<void> {
-    const { root, files } = await changes(folderOf(s));
+  /** All uncommitted changes of a session, or those of one file. */
+  async function showChanges(s: Session, path?: string): Promise<void> {
+    const { root, files: every } = await changes(folderOf(s));
+    const files = typeof path === 'string' ? every.filter((f) => f.path === path) : every;
     if (!files.length) {
-      void vscode.window.showInformationMessage(`${labelOf(s)} has no uncommitted changes.`);
+      void vscode.window.showInformationMessage(`${labelOf(s)} has no uncommitted changes${typeof path === 'string' ? ` in ${path}` : ''}.`);
       return;
     }
     const git = await vscode.extensions.getExtension('vscode.git')?.activate();
@@ -186,7 +220,7 @@ export function activate(context: vscode.ExtensionContext): Api {
       const head = f.kind === 'added' ? undefined : api.toGitUri(uri, 'HEAD');
       return [uri, head, f.kind === 'deleted' ? undefined : uri];
     });
-    await vscode.commands.executeCommand('vscode.changes', `${labelOf(s)}: changes`, resources);
+    await vscode.commands.executeCommand('vscode.changes', `${labelOf(s)}: ${typeof path === 'string' ? `changes in ${path}` : 'changes'}`, resources);
   }
 
   async function openFolder(s: Session): Promise<void> {
@@ -213,6 +247,23 @@ export function activate(context: vscode.ExtensionContext): Api {
     await refresh();
   }
 
+  async function openGithub(s: Session): Promise<void> {
+    if (s.git?.github) await vscode.env.openExternal(vscode.Uri.parse(s.git.github));
+  }
+
+  /** A button in the panel. It names a session; everything else is looked up here. */
+  function onAction(action: Action): void {
+    if (action.type === 'new') return void vscode.commands.executeCommand('claudeTasks.newSession');
+    const s = sessions.find((one) => one.sessionId === action.id);
+    switch (action.type) {
+      case 'open': return void onSession(openSession)(s);
+      case 'changes': return void onSession((one) => showChanges(one, action.path))(s);
+      case 'folder': return void onSession(openFolder)(s);
+      case 'github': return void onSession(openGithub)(s);
+      case 'stop': return void onSession(stopSession)(s);
+    }
+  }
+
   const onSession = (run: (s: Session) => Promise<void>) => async (s?: Session) => {
     if (!s) return;
     try {
@@ -223,11 +274,11 @@ export function activate(context: vscode.ExtensionContext): Api {
   };
   const command = vscode.commands.registerCommand;
   context.subscriptions.push(
-    tree,
+    vscode.window.registerWebviewViewProvider('claudeTasks.sessions', view),
     status,
     command('claudeTasks.newSession', newSession),
     command('claudeTasks.openSession', onSession(openSession)),
-    command('claudeTasks.showChanges', onSession(showChanges)),
+    command('claudeTasks.showChanges', onSession((s) => showChanges(s))),
     command('claudeTasks.openFolder', onSession(openFolder)),
     command('claudeTasks.stopSession', onSession(stopSession)),
     command('claudeTasks.toggleAll', async () => {
@@ -239,5 +290,5 @@ export function activate(context: vscode.ExtensionContext): Api {
     { dispose: () => { disposed = true; clearTimeout(timer); } },
   );
   void loop();
-  return { refresh, sessions: () => view.sessions };
+  return { refresh, sessions: () => sessions, cards, panelReady: () => view.ready };
 }

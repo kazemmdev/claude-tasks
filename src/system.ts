@@ -1,12 +1,17 @@
 // The commands the extension runs: claude, git and ps. Always execFile, never a shell.
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { parseAgents, type AgentEntry } from './model';
+import { parseAgents, type AgentEntry, type Change, type Commit, type FileChange, type Git } from './model';
 
 const exec = promisify(execFile);
-const options = { timeout: 10_000, maxBuffer: 16 << 20 };
+const options = {
+  timeout: 10_000,
+  maxBuffer: 16 << 20,
+  // Reading in the background must not take index.lock: a commit in the session would fail.
+  env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
+};
 
 export async function listAgents(claude: string): Promise<AgentEntry[]> {
   const { stdout } = await exec(claude, ['agents', '--json'], options);
@@ -42,11 +47,6 @@ export async function wouldOverwrite(checkout: string, name: string): Promise<bo
   return stdout.trim() !== '';
 }
 
-export interface Change {
-  path: string;
-  kind: 'added' | 'modified' | 'deleted';
-}
-
 /** Parses `git status --porcelain -z --no-renames -uall`. A path that ends in / is a nested worktree or repo. */
 export function parseStatus(out: string): Change[] {
   return out
@@ -64,6 +64,87 @@ export async function changes(dir: string): Promise<{ root: string; files: Chang
   const root = (await exec('git', ['-C', dir, 'rev-parse', '--show-toplevel'], options)).stdout.trim();
   const { stdout } = await exec('git', ['-C', root, 'status', '--porcelain', '-z', '--no-renames', '-uall'], options);
   return { root, files: parseStatus(stdout) };
+}
+
+/** Parses the `## main...origin/main [ahead 1, behind 2]` line of `git status --branch`. */
+export function parseBranch(line: string): Pick<Git, 'branch' | 'upstream' | 'ahead' | 'behind'> {
+  const text = line.replace(/^## (No commits yet on )?/, '');
+  if (text === 'HEAD (no branch)') return { ahead: 0, behind: 0 };
+  const [, branch, upstream, track = ''] = /^(.+?)(?:\.\.\.(\S+))?(?: \[(.+)\])?$/.exec(text) ?? [];
+  const count = (word: string) => Number(new RegExp(`${word} (\\d+)`).exec(track)?.[1] ?? 0);
+  return { branch, upstream: track === 'gone' ? undefined : upstream, ahead: count('ahead'), behind: count('behind') };
+}
+
+/** Parses `git diff --numstat -z --no-renames` into path -> lines. Binary files count as 0. */
+export function parseNumstat(out: string): Map<string, { added: number; removed: number }> {
+  const lines = new Map<string, { added: number; removed: number }>();
+  for (const entry of out.split('\0')) {
+    const [, added, removed, path] = /^(\d+|-)\t(\d+|-)\t([^]+)$/.exec(entry) ?? [];
+    if (path) lines.set(path, { added: Number(added) || 0, removed: Number(removed) || 0 });
+  }
+  return lines;
+}
+
+/** The page of a pushed branch, when the remote is on GitHub. */
+export function githubUrl(remote: string, branch: string): string | undefined {
+  const repo = /^(?:https:\/\/(?:[^@/]+@)?|ssh:\/\/git@|git@)github\.com[:/]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(remote.trim());
+  return repo ? `https://github.com/${repo[1]}/${repo[2]}/tree/${branch.split('/').map(encodeURIComponent).join('/')}` : undefined;
+}
+
+/** Lines in an untracked file, which `git diff` leaves out. Large and binary files count as 0. */
+async function linesIn(path: string): Promise<number> {
+  try {
+    const stat = await fs.lstat(path);
+    if (!stat.isFile() || stat.size > 1 << 20) return 0;
+    const data = await fs.readFile(path);
+    if (!data.length || data.includes(0)) return 0;
+    let lines = data[data.length - 1] === 10 ? 0 : 1;
+    for (const byte of data) if (byte === 10) lines++;
+    return lines;
+  } catch {
+    return 0;
+  }
+}
+
+/** Branch, uncommitted changes and own commits of the repo that holds dir. Not a repo: undefined. */
+export async function readGit(dir: string): Promise<Git | undefined> {
+  const git = async (at: string, ...args: string[]) => (await exec('git', ['-C', at, ...args], options)).stdout;
+  const root = await git(dir, 'rev-parse', '--show-toplevel').then((out) => out.trim(), () => '');
+  if (!root) return undefined;
+
+  const [status, numstat] = await Promise.all([
+    git(root, 'status', '--porcelain', '-z', '--branch', '--no-renames', '-uall'),
+    git(root, 'diff', 'HEAD', '--numstat', '-z', '--no-renames', '--no-ext-diff').catch(() => ''), // no commit yet
+  ]);
+  const end = status.indexOf('\0');
+  const branch = parseBranch(status.slice(0, end));
+  const lines = parseNumstat(numstat);
+  const files: FileChange[] = [];
+  let counted = 0;
+  for (const file of parseStatus(status.slice(end + 1))) {
+    const known = lines.get(file.path);
+    const added = known || counted++ >= 200 ? 0 : await linesIn(join(root, file.path));
+    files.push({ ...file, ...(known ?? { added: file.kind === 'deleted' ? 0 : added, removed: 0 }) });
+  }
+
+  let commits: Commit[] = [];
+  for (const base of ['origin/HEAD', 'main', 'master']) {
+    const out = await git(root, 'log', '--format=%h%x09%s', '-n', '100', `${base}..HEAD`, '--').catch(() => undefined);
+    if (out === undefined) continue; // no such branch
+    commits = out.split('\n').filter(Boolean).map((line) => {
+      const tab = line.indexOf('\t');
+      return { hash: line.slice(0, tab), subject: line.slice(tab + 1) };
+    });
+    break;
+  }
+
+  let github: string | undefined;
+  if (branch.upstream) {
+    const slash = branch.upstream.indexOf('/');
+    const remote = await git(root, 'remote', 'get-url', branch.upstream.slice(0, slash)).catch(() => '');
+    github = githubUrl(remote, branch.upstream.slice(slash + 1));
+  }
+  return { ...branch, files, commits, github };
 }
 
 /** Parses `ps -axo pid=,ppid=` into child -> parent. */

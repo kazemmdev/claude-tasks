@@ -4,7 +4,9 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { canIsolate, changes, isDescendant, parseParents, parseStatus, worktreePath, wouldOverwrite } from '../src/system';
+import {
+  canIsolate, changes, githubUrl, isDescendant, parseBranch, parseNumstat, parseParents, parseStatus, readGit, worktreePath, wouldOverwrite,
+} from '../src/system';
 
 test('parseStatus', () => {
   assert.deepEqual(parseStatus(' M a b.go\0?? new.go\0D  old.go\0AM x.go\0'), [
@@ -13,6 +15,30 @@ test('parseStatus', () => {
     { path: 'old.go', kind: 'deleted' },
     { path: 'x.go', kind: 'added' },
   ]);
+});
+
+test('parseBranch', () => {
+  assert.deepEqual(parseBranch('## feat/x...origin/feat/x [ahead 1, behind 12]'), { branch: 'feat/x', upstream: 'origin/feat/x', ahead: 1, behind: 12 });
+  assert.deepEqual(parseBranch('## v1.2'), { branch: 'v1.2', upstream: undefined, ahead: 0, behind: 0 });
+  assert.equal(parseBranch('## x...origin/x [gone]').upstream, undefined);
+  assert.equal(parseBranch('## No commits yet on main').branch, 'main');
+  assert.equal(parseBranch('## HEAD (no branch)').branch, undefined);
+});
+
+test('parseNumstat', () => {
+  assert.deepEqual([...parseNumstat('3\t1\ta b.go\0-\t-\tx.png\0')], [
+    ['a b.go', { added: 3, removed: 1 }],
+    ['x.png', { added: 0, removed: 0 }],
+  ]);
+});
+
+test('githubUrl', () => {
+  const url = 'https://github.com/o/r.js/tree/feat/a%23b';
+  for (const remote of ['git@github.com:o/r.js.git\n', 'https://github.com/o/r.js', 'https://user:token@github.com/o/r.js.git', 'ssh://git@github.com/o/r.js.git']) {
+    assert.equal(githubUrl(remote, 'feat/a#b'), url);
+  }
+  assert.equal(githubUrl('https://gitlab.com/o/r.git', 'x'), undefined);
+  assert.equal(githubUrl('https://evil.example/github.com/o/r', 'x'), undefined);
 });
 
 test('isDescendant', () => {
@@ -35,12 +61,23 @@ test('worktrees keep their changes apart', async () => {
     assert.equal(await canIsolate(repo), true);
 
     const [a, b] = [worktreePath(repo, 'a'), worktreePath(repo, 'b')];
+    git('branch', '-M', 'main');
     git('worktree', 'add', '-q', '-b', 'worktree-a', a);
     git('worktree', 'add', '-q', '-b', 'worktree-b', b);
     writeFileSync(join(a, 'a.txt'), 'two');
     assert.deepEqual((await changes(a)).files, [{ path: 'a.txt', kind: 'modified' }]);
     assert.deepEqual((await changes(b)).files, []);
     assert.deepEqual((await changes(repo)).files, []);
+
+    // What the card shows: lines, untracked files and the branch's own commits.
+    git('-C', a, 'commit', '-qam', 'second');
+    writeFileSync(join(a, 'a.txt'), 'two\nthree\n');
+    writeFileSync(join(a, 'new.txt'), '1\n2');
+    assert.deepEqual(await readGit(a).then((g) => ({ ...g, commits: g?.commits.map((c) => c.subject) })), {
+      branch: 'worktree-a', upstream: undefined, ahead: 0, behind: 0, github: undefined, commits: ['second'],
+      files: [{ path: 'a.txt', kind: 'modified', added: 2, removed: 1 }, { path: 'new.txt', kind: 'added', added: 2, removed: 0 }],
+    });
+    assert.equal(await readGit(tmpdir()), undefined);
 
     assert.equal(await wouldOverwrite(repo, 'b'), false);
     git('worktree', 'remove', b);
