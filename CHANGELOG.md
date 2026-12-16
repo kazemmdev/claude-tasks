@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 1.0.0
 
 - Sessions view with live state, context size and tokens per session, subagents included.
 - Start a session in its own terminal, switch to it with a click, stop it.

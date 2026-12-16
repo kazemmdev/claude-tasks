@@ -57,7 +57,7 @@ npm install
 npm test            # unit tests
 npm run test:host   # opens a real VS Code briefly, with an empty profile and a fake claude
 npm run package     # claude-tasks-<version>.vsix
-code --install-extension claude-tasks-0.1.0.vsix
+code --install-extension claude-tasks-1.0.0.vsix
 ```
 
 Press F5 in VS Code to run it from source.

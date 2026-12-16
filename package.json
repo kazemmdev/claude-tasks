@@ -2,7 +2,7 @@
   "name": "claude-tasks",
   "displayName": "Claude Tasks",
   "description": "Run several Claude Code sessions side by side: one terminal each, with live state and token usage.",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "publisher": "kazemmdev",
   "license": "MIT",
   "icon": "media/icon.png",
