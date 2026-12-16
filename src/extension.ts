@@ -1,0 +1,210 @@
+import * as vscode from 'vscode';
+import { describeState, folderOf, inside, labelOf, stateOf, type Session, type State } from './model';
+import { SessionsView } from './panel';
+import { changes, isDescendant, listAgents, mainCheckout, processParents, stopBackground } from './system';
+import { UsageStore } from './usage';
+
+const setting = <T>(key: string): T => vscode.workspace.getConfiguration('claudeTasks').get<T>(key)!;
+
+/** For the tests in test/host. */
+export interface Api {
+  refresh(): Promise<void>;
+  sessions(): Session[];
+}
+
+export function activate(context: vscode.ExtensionContext): Api {
+  const view = new SessionsView(() => setting<number>('contextWindow'));
+  const tree = vscode.window.createTreeView('claudeTasks.sessions', { treeDataProvider: view });
+  const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left);
+  status.command = 'claudeTasks.sessions.focus';
+  const usage = new UsageStore();
+  const lastState = new Map<string, State>();
+  const roots = new Map<string, string>(); // workspace folder -> main checkout
+  let showAll = context.workspaceState.get('showAll', false);
+  let timer: NodeJS.Timeout | undefined;
+  let running: Promise<void> | undefined;
+  let disposed = false;
+
+  async function projectRoots(): Promise<string[]> {
+    const folders = (vscode.workspace.workspaceFolders ?? []).filter((f) => f.uri.scheme === 'file');
+    for (const f of folders) {
+      if (!roots.has(f.uri.fsPath)) roots.set(f.uri.fsPath, await mainCheckout(f.uri.fsPath));
+    }
+    return folders.flatMap((f) => [f.uri.fsPath, roots.get(f.uri.fsPath)!]);
+  }
+
+  async function read(): Promise<void> {
+    let found: Session[];
+    try {
+      found = await listAgents(setting('claudePath'));
+    } catch (err) {
+      const missing = (err as NodeJS.ErrnoException).code === 'ENOENT';
+      tree.message = missing
+        ? 'Claude Code was not found. Install it, or set "claudeTasks.claudePath" to its full path.'
+        : `Could not read the sessions: ${(err as Error).message}`;
+      return;
+    }
+    tree.message = undefined;
+    if (!showAll) {
+      const mine = await projectRoots();
+      found = found.filter((s) => mine.some((root) => inside(s.cwd, root)));
+    }
+    const sessions = await Promise.all(found.map(async (s) => ({ ...s, usage: await usage.read(s.sessionId) })));
+    usage.keep(sessions.map((s) => s.sessionId));
+    if (disposed) return;
+    view.set(sessions);
+    tree.description = showAll ? 'all projects' : undefined;
+
+    const count = (state: State) => sessions.filter((s) => stateOf(s) === state).length;
+    const [working, needsYou] = [count('working'), count('needsYou')];
+    tree.badge = needsYou ? { value: needsYou, tooltip: `${needsYou} session(s) need you` } : undefined;
+    status.text = `$(comment-discussion) ${working} working${needsYou ? ` $(bell-dot) ${needsYou} need you` : ''}`;
+    status.tooltip = 'Claude Tasks';
+    if (sessions.length) status.show();
+    else status.hide();
+    await notify(sessions);
+  }
+
+  async function notify(sessions: Session[]): Promise<void> {
+    for (const s of sessions) {
+      const before = lastState.get(s.sessionId);
+      const now = stateOf(s);
+      lastState.set(s.sessionId, now);
+      if (now !== 'needsYou' || before === undefined || before === now || !setting<boolean>('notify')) continue;
+      const terminal = await terminalOf(s);
+      if (terminal && terminal === vscode.window.activeTerminal && vscode.window.state.focused) continue;
+      void vscode.window.showInformationMessage(`${labelOf(s)} ${describeState(s)}`, 'Open').then((pick) => {
+        if (pick) void openSession(s);
+      });
+    }
+  }
+
+  /** Reads now; calls made during a read share it. */
+  function refresh(): Promise<void> {
+    running ??= read()
+      .catch((err) => console.error('[claude-tasks]', err))
+      .finally(() => (running = undefined));
+    return running;
+  }
+
+  async function loop(): Promise<void> {
+    await refresh();
+    if (!disposed) timer = setTimeout(loop, Math.max(1, setting<number>('refreshSeconds')) * 1000);
+  }
+
+  /** The terminal of this window the session runs in: its process is an ancestor. */
+  async function terminalOf(s: Session): Promise<vscode.Terminal | undefined> {
+    if (!s.pid) return undefined;
+    const parents = await processParents();
+    for (const terminal of vscode.window.terminals) {
+      const pid = await terminal.processId;
+      if (pid && isDescendant(s.pid, pid, parents)) return terminal;
+    }
+    return undefined;
+  }
+
+  function startTerminal(cwd: string, args: string): vscode.Terminal {
+    const terminal = vscode.window.createTerminal({
+      name: 'Claude',
+      cwd,
+      iconPath: new vscode.ThemeIcon('comment-discussion'),
+      location:
+        setting('terminalLocation') === 'panel' ? vscode.TerminalLocation.Panel : vscode.TerminalLocation.Editor,
+    });
+    const claude = setting<string>('claudePath');
+    terminal.sendText(/^[\w./-]+$/.test(claude) ? claude + args : `'${claude.replaceAll("'", `'\\''`)}'${args}`);
+    terminal.show();
+    return terminal;
+  }
+
+  async function newSession(): Promise<void> {
+    const folders = (vscode.workspace.workspaceFolders ?? []).filter((f) => f.uri.scheme === 'file');
+    if (!folders.length) {
+      void vscode.window.showWarningMessage('Open a folder first: a session needs a project to work in.');
+      return;
+    }
+    const mains = [...new Set(await Promise.all(folders.map((f) => mainCheckout(f.uri.fsPath))))];
+    const cwd = mains.length === 1 ? mains[0] : await vscode.window.showQuickPick(mains, { title: 'New session in' });
+    if (cwd) startTerminal(cwd, '');
+  }
+
+  async function openSession(s: Session): Promise<void> {
+    const terminal = await terminalOf(s);
+    if (terminal) return terminal.show();
+    if (s.kind === 'background' && s.id && /^[\w-]+$/.test(s.id)) {
+      startTerminal(s.cwd, ` attach ${s.id}`);
+      return;
+    }
+    void vscode.window.showInformationMessage(`${labelOf(s)} runs in a terminal outside this window.`);
+  }
+
+  async function showChanges(s: Session): Promise<void> {
+    const { root, files } = await changes(folderOf(s));
+    if (!files.length) {
+      void vscode.window.showInformationMessage(`${labelOf(s)} has no uncommitted changes.`);
+      return;
+    }
+    const git = await vscode.extensions.getExtension('vscode.git')?.activate();
+    const api = git?.getAPI(1);
+    if (!api) throw new Error("VS Code's Git extension is turned off");
+    await api.openRepository(vscode.Uri.file(root)); // it serves the HEAD side of the diff
+    const resources = files.map((f) => {
+      const uri = vscode.Uri.joinPath(vscode.Uri.file(root), f.path);
+      const head = f.kind === 'added' ? undefined : api.toGitUri(uri, 'HEAD');
+      return [uri, head, f.kind === 'deleted' ? undefined : uri];
+    });
+    await vscode.commands.executeCommand('vscode.changes', `${labelOf(s)}: changes`, resources);
+  }
+
+  async function openFolder(s: Session): Promise<void> {
+    const uri = vscode.Uri.file(folderOf(s));
+    const open = (vscode.workspace.workspaceFolders ?? []).some((f) => f.uri.fsPath === uri.fsPath);
+    if (open) await vscode.commands.executeCommand('revealInExplorer', uri);
+    else await vscode.commands.executeCommand('vscode.openFolder', uri, { forceNewWindow: true });
+  }
+
+  async function stopSession(s: Session): Promise<void> {
+    const terminal = await terminalOf(s);
+    const background = s.kind === 'background' && s.id;
+    if (!terminal && !background) {
+      void vscode.window.showInformationMessage(`${labelOf(s)} runs outside this window. Stop it there.`);
+      return;
+    }
+    const detail = background
+      ? 'The conversation is kept.'
+      : 'This closes its terminal. Files stay as they are, and `claude --resume` brings the conversation back.';
+    const pick = await vscode.window.showWarningMessage(`Stop ${labelOf(s)}?`, { modal: true, detail }, 'Stop');
+    if (pick !== 'Stop') return;
+    if (background) await stopBackground(setting('claudePath'), s.id!);
+    else terminal!.dispose();
+    await refresh();
+  }
+
+  const onSession = (run: (s: Session) => Promise<void>) => async (s?: Session) => {
+    if (!s) return;
+    try {
+      await run(s);
+    } catch (err) {
+      void vscode.window.showErrorMessage(`Claude Tasks: ${(err as Error).message}`);
+    }
+  };
+  const command = vscode.commands.registerCommand;
+  context.subscriptions.push(
+    tree,
+    status,
+    command('claudeTasks.newSession', newSession),
+    command('claudeTasks.openSession', onSession(openSession)),
+    command('claudeTasks.showChanges', onSession(showChanges)),
+    command('claudeTasks.openFolder', onSession(openFolder)),
+    command('claudeTasks.stopSession', onSession(stopSession)),
+    command('claudeTasks.toggleAll', async () => {
+      showAll = !showAll;
+      await context.workspaceState.update('showAll', showAll);
+      await running;
+      await refresh();
+    }),
+    { dispose: () => { disposed = true; clearTimeout(timer); } },
+  );
+  void loop();
+  return { refresh, sessions: () => view.sessions };
+}
