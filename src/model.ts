@@ -37,8 +37,39 @@ export interface Usage {
   branch?: string;
 }
 
+export interface Change {
+  path: string;
+  kind: 'added' | 'modified' | 'deleted';
+}
+
+export interface FileChange extends Change {
+  added: number;
+  removed: number;
+}
+
+export interface Commit {
+  hash: string;
+  subject: string;
+}
+
+/** What a session changed in its folder. */
+export interface Git {
+  branch?: string;
+  upstream?: string;
+  /** Commits not pushed to, or not pulled from, the upstream. */
+  ahead: number;
+  behind: number;
+  /** Uncommitted changes. */
+  files: FileChange[];
+  /** Commits that the default branch does not have. */
+  commits: Commit[];
+  /** The pushed branch on GitHub. */
+  github?: string;
+}
+
 export interface Session extends AgentEntry {
   usage?: Usage;
+  git?: Git;
 }
 
 export const noTokens = (): Tokens => ({ input: 0, cacheWrite: 0, cacheRead: 0, output: 0 });
@@ -121,16 +152,6 @@ export function short(n: number): string {
   return `${(n / 1_000_000).toFixed(1)}M`;
 }
 
-/** The grey text after the label. */
-export function describe(s: Session, contextWindow: number): string {
-  const parts = [describeState(s)];
-  if (s.usage) {
-    if (s.usage.context > 0) parts.push(`ctx ${contextText(s.usage.context, contextWindow)}`);
-    parts.push(`${short(freshTokens(addTokens(s.usage.main, s.usage.subagents)))} tokens`);
-  }
-  return parts.join(' · ');
-}
-
 export function contextText(tokens: number, contextWindow: number): string {
   return contextWindow > 0 ? `${Math.round((tokens / contextWindow) * 100)}%` : short(tokens);
 }
@@ -139,3 +160,61 @@ export function contextText(tokens: number, contextWindow: number): string {
 export function inside(dir: string, root: string): boolean {
   return dir === root || dir.startsWith(root.endsWith('/') ? root : root + '/');
 }
+
+/** What the panel draws for one session. media/panel.js reads it. */
+export interface Card {
+  id: string;
+  title: string;
+  state: State;
+  stateText: string;
+  background: boolean;
+  folder: string;
+  model?: string;
+  context?: { text: string; percent?: number };
+  tokens?: { total: string; rows: { name: string; input: string; output: string; cached: string }[] };
+  git?: Omit<Git, 'github' | 'upstream'> & { fileCount: number; added: number; removed: number; onGithub: boolean };
+}
+
+const maxFiles = 200; // in the details; the diff shows them all
+
+export function cardOf(s: Session, contextWindow: number): Card {
+  const n = (v: number) => v.toLocaleString('en-US');
+  const row = (name: string, t: Tokens) => ({
+    name, input: n(t.input + t.cacheWrite), output: n(t.output), cached: n(t.cacheRead),
+  });
+  const card: Card = {
+    id: s.sessionId,
+    title: labelOf(s),
+    state: stateOf(s),
+    stateText: describeState(s),
+    background: s.kind === 'background',
+    folder: folderOf(s),
+    model: s.usage?.model,
+  };
+  if (s.usage) {
+    const { main, subagents, context } = s.usage;
+    if (context > 0) {
+      const percent = contextWindow > 0 ? Math.min(100, Math.round((context / contextWindow) * 100)) : undefined;
+      card.context = { text: contextText(context, contextWindow), percent };
+    }
+    card.tokens = {
+      total: short(freshTokens(addTokens(main, subagents))),
+      rows: [row('Session', main), row('Subagents', subagents)],
+    };
+  }
+  if (s.git) {
+    const { github, upstream, files, ...git } = s.git;
+    const sum = (key: 'added' | 'removed') => files.reduce((total, f) => total + f[key], 0);
+    card.git = {
+      ...git, files: files.slice(0, maxFiles), fileCount: files.length,
+      added: sum('added'), removed: sum('removed'), onGithub: !!github,
+    };
+  }
+  return card;
+}
+
+/** Sessions that wait for you come first; the rest keep their order. */
+export const cardsOf = (sessions: Session[], contextWindow: number): Card[] =>
+  sessions
+    .map((s) => cardOf(s, contextWindow))
+    .sort((a, b) => Number(b.state === 'needsYou') - Number(a.state === 'needsYou'));

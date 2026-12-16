@@ -5,17 +5,21 @@
 Run several Claude Code sessions side by side in VS Code: one terminal each, with live state and
 token usage in a single panel.
 
-```bsah
-● #10 create-order   working · ctx 76k · 210k tokens
-◐ #12 add-billing    needs you: input needed · ctx 122k · 340k tokens
-○ Fix login          ready · ctx 44k · 95k tokens
+```
+┃ #12 add-billing
+┃ ● needs you: input needed
+┃ ⎇ worktree-12-add-billing ↑2
+┃ 3 files changed +200 −47 · 2 commits
+┃ Context 122k   Tokens 340k
+┃ [ Terminal ]  [ Changes ]  [ i ]
 ```
 
-- **See who is waiting.** You get a notification, a badge and a status bar count when a session
+- **See who is waiting.** Each card is colored by state, and sessions that need you come first. You get a notification, a badge and a status bar count when a session
   needs you.
-- **Jump to it.** Click a row to go to that session's terminal.
-- **Review its work.** Open all of a session's uncommitted changes as one diff.
-- **Watch the tokens.** Each row shows context size and tokens used, subagents included.
+- **Jump to it.** Click a card to go to that session's terminal.
+- **Review its work.** Each card shows the branch, changed files, lines and commits. Open the changes as
+  one diff.
+- **Watch the tokens.** Each card shows context size and tokens used, subagents included.
 - **Stay local.** The panel makes no network or model calls, so it uses no tokens itself.
 
 Unofficial: not affiliated with or endorsed by Anthropic.
@@ -43,20 +47,23 @@ code --install-extension claude-tasks-*.vsix
 
 1. Open your project folder. The extension stays off until you trust the workspace.
 2. Click the **Claude Tasks** icon in the activity bar.
-3. Click **+** to start Claude in a new terminal. Repeat for each task.
+3. Click **New session** to start Claude in a new terminal. Repeat for each task.
 
 Sessions you started yourself with `claude` show up too.
 
 ## Use
 
-| Action                         | What it does                                                                   |
-| ------------------------------ | ------------------------------------------------------------------------------ |
-| **+**                          | Starts Claude in the project's main checkout, even if you have a worktree open |
-| Click a row                    | Goes to the session's terminal, or attaches to a background session            |
-| Diff icon                      | Shows uncommitted changes, untracked files included, in one diff               |
-| Folder icon                    | Opens the folder the session works in, for example its worktree                |
-| Right-click → **Stop Session** | Asks first, then stops it; files and conversation are kept                     |
-| Filter icon                    | Switches between this project and all projects                                 |
+| Action | What it does |
+|---|---|
+| **New session** | Starts Claude in the project's main checkout, even if you have a worktree open |
+| Click a card, or **Terminal** | Goes to the session's terminal, or attaches to a background session |
+| **Changes** | Shows uncommitted changes, untracked files included, in one diff |
+| **Details** (the **i** button) | Opens an overlay with the changed files, commits, token split and the actions below |
+| Details → a file | Shows that file's diff |
+| Details → **Folder** | Opens the folder the session works in, for example its worktree |
+| Details → **GitHub** | Opens the branch on github.com in your browser, once it is pushed |
+| Details → **Stop** | Asks first, then stops it; files and conversation are kept |
+| Filter icon | Switches between this project and all projects |
 
 A session running in a terminal outside this VS Code window is listed, but you can only open or
 stop it where it runs.
@@ -70,23 +77,23 @@ stop it where it runs.
 | ready                 | Idle, ready for your next message                           |
 | done, failed, stopped | How a background session ended                              |
 
-### Row names
+### Card names
 
-On a branch like `feat/12-add-billing` the row shows `#12 add-billing`. Otherwise it shows the
+On a branch like `feat/12-add-billing` the card shows `#12 add-billing`. Otherwise it shows the
 session's name.
 
 ## Isolated sessions
 
 Each new session gets its own [git worktree](https://code.claude.com/docs/en/worktrees): the folder
 `.claude/worktrees/<name>` on the branch `worktree-<name>`. An edit in one session never shows up in
-another, and each row's diff shows only that session's changes.
+another, and each card's diff shows only that session's changes.
 
 - A worktree starts from your remote's default branch, so uncommitted or unpushed work is not in it.
 - It is a fresh checkout: install dependencies there, and list ignored files to copy, such as
   `.env`, in `.worktreeinclude`.
 - Closing the terminal keeps the folder and branch. Use the same name again to go back to them.
 - Merge the branch, or open a pull request from it, when the work is ready.
-- The file explorer keeps showing the folder you opened. Use a row's folder icon to open its
+- The file explorer keeps showing the folder you opened. Use **Details → Folder** to open its
   worktree in a new window.
 - Add `.claude/worktrees/` to your `.gitignore`.
 
@@ -98,9 +105,14 @@ sessions when `claudeTasks.isolate` is off, or when the project is not a git rep
 - **ctx**: tokens in the context window at the last response. Set `claudeTasks.contextWindow` to
   see a percentage.
 - **tokens**: new input plus output, for the session and its subagents. Cached input is left out
-  because it costs far less. Hover a row for the full split.
+  because it costs far less. Open the details for the full split.
 
-`/clear` starts a new session, so its numbers start from zero.
+- **files and lines**: uncommitted changes, untracked files included.
+- **commits**: commits that the remote's default branch does not have. `↑` and `↓` count commits to push
+  and to pull, as of the last fetch.
+
+`/clear` starts a new session, so its token numbers start from zero. Changes are read every few seconds
+while the panel is open.
 
 ## Settings
 
@@ -123,9 +135,9 @@ sessions when `claudeTasks.isolate` is off, or when the project is not a git rep
 
 ## Privacy
 
-Everything is read from your computer: session state from `claude agents --json`, and token usage
-from the logs in `~/.claude/projects` (or under `CLAUDE_CONFIG_DIR`, if set). The panel sends
-nothing.
+Everything is read from your computer: session state from `claude agents --json`, changes
+from `git`, and token usage from the logs in `~/.claude/projects` (or under `CLAUDE_CONFIG_DIR`, if set). The panel sends
+nothing. The GitHub button only opens a page in your browser.
 
 ## Develop
 

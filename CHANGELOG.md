@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Sessions are cards now, colored by state, with larger buttons. Those that need you come first.
+- Each card shows its branch, changed files, added and removed lines, commits, and commits to push or pull.
+- A details overlay lists the changed files, commits and token split. Click a file for its diff.
+- Open a session's pushed branch on GitHub.
 - Expanded README: install and first steps, what each state means, troubleshooting and privacy.
 
 ## 1.0.0

@@ -25,14 +25,8 @@
       "activitybar": [{ "id": "claudeTasks", "title": "Claude Tasks", "icon": "media/icon.svg" }]
     },
     "views": {
-      "claudeTasks": [{ "id": "claudeTasks.sessions", "name": "Sessions", "icon": "media/icon.svg" }]
+      "claudeTasks": [{ "type": "webview", "id": "claudeTasks.sessions", "name": "Sessions", "icon": "media/icon.svg" }]
     },
-    "viewsWelcome": [
-      {
-        "view": "claudeTasks.sessions",
-        "contents": "No Claude session is running in this project.\n[New session](command:claudeTasks.newSession)"
-      }
-    ],
     "commands": [
       { "command": "claudeTasks.newSession", "title": "New Session", "category": "Claude Tasks", "icon": "$(add)" },
       { "command": "claudeTasks.toggleAll", "title": "Show This Project / All Projects", "category": "Claude Tasks", "icon": "$(filter)" },
@@ -45,12 +39,6 @@
       "view/title": [
         { "command": "claudeTasks.newSession", "when": "view == claudeTasks.sessions", "group": "navigation@1" },
         { "command": "claudeTasks.toggleAll", "when": "view == claudeTasks.sessions", "group": "navigation@2" }
-      ],
-      "view/item/context": [
-        { "command": "claudeTasks.showChanges", "when": "view == claudeTasks.sessions", "group": "inline@1" },
-        { "command": "claudeTasks.openFolder", "when": "view == claudeTasks.sessions", "group": "inline@2" },
-        { "command": "claudeTasks.openSession", "when": "view == claudeTasks.sessions", "group": "1_open@1" },
-        { "command": "claudeTasks.stopSession", "when": "view == claudeTasks.sessions", "group": "2_stop@1" }
       ],
       "commandPalette": [
         { "command": "claudeTasks.openSession", "when": "false" },

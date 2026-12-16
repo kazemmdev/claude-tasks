@@ -1,6 +1,6 @@
 # claude-tasks
 
-VS Code extension: Claude Code sessions as rows, one terminal each, with state and token usage.
+VS Code extension: Claude Code sessions as cards, one terminal each, with state and token usage.
 `README.md` says what it does and lists what is planned.
 
 ## Rules
@@ -11,6 +11,7 @@ VS Code extension: Claude Code sessions as rows, one terminal each, with state a
 - `src/model.ts`, `src/usage.ts` and `src/system.ts` never import `vscode`, so `node --test` can run them.
 - Run programs with `execFile` and an argument list. Text sent to a terminal is quoted or
   checked against a pattern first.
+- `media/panel.js` sets text from sessions as text, never as HTML. It sends ids; the extension looks up the rest.
 
 ## Gotchas
 
