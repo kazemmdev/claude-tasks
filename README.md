@@ -19,7 +19,7 @@ Open the **Claude Tasks** icon in the activity bar.
 
 | Action | What it does |
 |---|---|
-| **+** | Starts Claude in a new terminal tab, in the project's main checkout |
+| **+** | Asks for a name, then starts Claude in a new terminal with its own folder and branch |
 | Click a row | Goes to that session's terminal; for a background session, attaches to it |
 | Diff icon | Shows the session's uncommitted changes in one diff |
 | Folder icon | Opens the folder it works in, for example its worktree |
@@ -28,6 +28,24 @@ Open the **Claude Tasks** icon in the activity bar.
 
 A notification appears when a session starts waiting for you. On a branch like
 `feat/12-add-billing` the row shows `#12 add-billing`; otherwise it shows the session's name.
+
+## Isolated sessions
+
+Each new session gets its own [git worktree](https://code.claude.com/docs/en/worktrees): the folder
+`.claude/worktrees/<name>` on the branch `worktree-<name>`. An edit in one session never shows up in
+another, and each row's diff shows only that session's changes.
+
+- A worktree starts from your remote's default branch, so uncommitted or unpushed work is not in it.
+- It is a fresh checkout: install dependencies there, and list ignored files to copy, such as
+  `.env`, in `.worktreeinclude`.
+- Closing the terminal keeps the folder and branch. Use the same name again to go back to them.
+- Merge the branch, or open a pull request from it, when the work is ready.
+- The file explorer keeps showing the folder you opened. Use a row's folder icon to open its
+  worktree in a new window.
+- Add `.claude/worktrees/` to your `.gitignore`.
+
+Sessions you start yourself with plain `claude` still share the folder they run in. So do new
+sessions when `claudeTasks.isolate` is off, or when the project is not a git repository with a commit.
 
 ## The numbers
 
@@ -45,6 +63,7 @@ Everything is read from this computer (`claude agents --json` and the logs in
 | Setting | Default | |
 |---|---|---|
 | `claudeTasks.claudePath` | `claude` | Command or full path |
+| `claudeTasks.isolate` | `true` | Own worktree and branch for each new session |
 | `claudeTasks.terminalLocation` | `editor` | `editor` tab or terminal `panel` |
 | `claudeTasks.contextWindow` | `0` | Tokens; `0` shows a count instead of a percentage |
 | `claudeTasks.notify` | `true` | Notify when a session needs you |

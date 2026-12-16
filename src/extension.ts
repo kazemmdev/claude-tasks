@@ -1,7 +1,9 @@
 import * as vscode from 'vscode';
-import { describeState, folderOf, inside, labelOf, stateOf, type Session, type State } from './model';
+import { describeState, folderOf, inside, labelOf, stateOf, worktreeName, type Session, type State } from './model';
 import { SessionsView } from './panel';
-import { changes, isDescendant, listAgents, mainCheckout, processParents, stopBackground } from './system';
+import {
+  canIsolate, changes, isDescendant, listAgents, mainCheckout, processParents, stopBackground, worktreePath, wouldOverwrite,
+} from './system';
 import { UsageStore } from './usage';
 
 const setting = <T>(key: string): T => vscode.workspace.getConfiguration('claudeTasks').get<T>(key)!;
@@ -117,7 +119,36 @@ export function activate(context: vscode.ExtensionContext): Api {
     return terminal;
   }
 
-  async function newSession(): Promise<void> {
+  /** Why a new session cannot use this worktree name, if it cannot. */
+  async function nameProblem(cwd: string, text: string): Promise<string | undefined> {
+    if (!text.trim()) return undefined; // Claude Code picks a name
+    const name = worktreeName(text);
+    if (!name) return 'Use letters a-z or digits.';
+    const path = worktreePath(cwd, name);
+    const live = await listAgents(setting('claudePath'));
+    if (live.some((s) => inside(s.cwd, path))) return `A session is already working in "${name}".`;
+    if (await wouldOverwrite(cwd, name)) return `The branch worktree-${name} exists without its worktree. Use another name.`;
+    return undefined;
+  }
+
+  /** The arguments that give a session its own worktree; undefined when cancelled. */
+  async function isolation(cwd: string, given?: string): Promise<string | undefined> {
+    if (!setting<boolean>('isolate') || !(await canIsolate(cwd))) return '';
+    const text = given ?? (await vscode.window.showInputBox({
+      title: 'New session',
+      prompt: 'What is it for? It gets its own folder and branch with this name. Leave empty for a random name.',
+      placeHolder: 'add-billing',
+    }));
+    if (text === undefined) return undefined;
+    const problem = await nameProblem(cwd, text);
+    if (problem) {
+      void vscode.window.showWarningMessage(problem);
+      return undefined;
+    }
+    return ` --worktree ${worktreeName(text)}`.trimEnd();
+  }
+
+  async function newSession(name?: unknown): Promise<void> {
     const folders = (vscode.workspace.workspaceFolders ?? []).filter((f) => f.uri.scheme === 'file');
     if (!folders.length) {
       void vscode.window.showWarningMessage('Open a folder first: a session needs a project to work in.');
@@ -125,7 +156,9 @@ export function activate(context: vscode.ExtensionContext): Api {
     }
     const mains = [...new Set(await Promise.all(folders.map((f) => mainCheckout(f.uri.fsPath))))];
     const cwd = mains.length === 1 ? mains[0] : await vscode.window.showQuickPick(mains, { title: 'New session in' });
-    if (cwd) startTerminal(cwd, '');
+    if (!cwd) return;
+    const args = await isolation(cwd, typeof name === 'string' ? name : undefined);
+    if (args !== undefined) startTerminal(cwd, args);
   }
 
   async function openSession(s: Session): Promise<void> {

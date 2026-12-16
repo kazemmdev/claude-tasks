@@ -1,5 +1,7 @@
 // The commands the extension runs: claude, git and ps. Always execFile, never a shell.
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { parseAgents, type AgentEntry } from './model';
 
@@ -25,16 +27,31 @@ export async function mainCheckout(dir: string): Promise<string> {
   }
 }
 
+/** Can dir get a worktree? Only a repo with a commit can. */
+export async function canIsolate(dir: string): Promise<boolean> {
+  return exec('git', ['-C', dir, 'rev-parse', '--verify', '--quiet', 'HEAD'], options).then(() => true, () => false);
+}
+
+/** Where `claude --worktree <name>` works. */
+export const worktreePath = (checkout: string, name: string): string => join(checkout, '.claude', 'worktrees', name);
+
+/** A branch whose worktree was removed: Claude Code would overwrite it, commits included. */
+export async function wouldOverwrite(checkout: string, name: string): Promise<boolean> {
+  if (existsSync(worktreePath(checkout, name))) return false; // it reopens the worktree
+  const { stdout } = await exec('git', ['-C', checkout, 'branch', '--list', `worktree-${name}`], options);
+  return stdout.trim() !== '';
+}
+
 export interface Change {
   path: string;
   kind: 'added' | 'modified' | 'deleted';
 }
 
-/** Parses `git status --porcelain -z --no-renames`. */
+/** Parses `git status --porcelain -z --no-renames -uall`. A path that ends in / is a nested worktree or repo. */
 export function parseStatus(out: string): Change[] {
   return out
     .split('\0')
-    .filter((line) => line.length > 3)
+    .filter((line) => line.length > 3 && !line.endsWith('/'))
     .map((line) => {
       const code = line.slice(0, 2);
       const kind = code.includes('D') ? 'deleted' : code === '??' || code.includes('A') ? 'added' : 'modified';
