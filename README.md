@@ -1,7 +1,9 @@
+<img src="media/icon.png" alt="" width="96">
+
 # Claude Tasks
 
-A VS Code panel for running several Claude Code sessions side by side: one terminal each, with
-live state and token usage.
+Run several Claude Code sessions side by side in VS Code: one terminal each, with live state and
+token usage in a single panel.
 
 ```
 ● #10 create-order   working · ctx 76k · 210k tokens
@@ -9,25 +11,69 @@ live state and token usage.
 ○ Fix login          ready · ctx 44k · 95k tokens
 ```
 
+- **See who is waiting.** You get a notification, a badge and a status bar count when a session
+  needs you.
+- **Jump to it.** Click a row to go to that session's terminal.
+- **Review its work.** Open all of a session's uncommitted changes as one diff.
+- **Watch the tokens.** Each row shows context size and tokens used, subagents included.
+- **Stay local.** The panel makes no network or model calls, so it uses no tokens itself.
+
 Unofficial: not affiliated with or endorsed by Anthropic.
 
-Needs VS Code 1.90+, Claude Code on your `PATH`, and macOS or Linux.
+## Install
+
+You need:
+
+- VS Code 1.90 or later
+- [Claude Code](https://code.claude.com/docs), with `claude` on your `PATH`
+- macOS or Linux
+- Git, for diffs and worktrees
+
+Build and install from source:
+
+```bash
+git clone https://github.com/kazemmdev/claude-tasks.git
+cd claude-tasks
+npm install
+npm run package
+code --install-extension claude-tasks-*.vsix
+```
+
+## Get started
+
+1. Open your project folder. The extension stays off until you trust the workspace.
+2. Click the **Claude Tasks** icon in the activity bar.
+3. Click **+** to start Claude in a new terminal. Repeat for each task.
+
+Sessions you started yourself with `claude` show up too.
 
 ## Use
 
-Open the **Claude Tasks** icon in the activity bar.
-
 | Action | What it does |
 |---|---|
-| **+** | Asks for a name, then starts Claude in a new terminal with its own folder and branch |
-| Click a row | Goes to that session's terminal; for a background session, attaches to it |
-| Diff icon | Shows the session's uncommitted changes in one diff |
-| Folder icon | Opens the folder it works in, for example its worktree |
-| Right-click → Stop Session | Asks first, then closes the terminal; files and conversation are kept |
+| **+** | Starts Claude in the project's main checkout, even if you have a worktree open |
+| Click a row | Goes to the session's terminal, or attaches to a background session |
+| Diff icon | Shows uncommitted changes, untracked files included, in one diff |
+| Folder icon | Opens the folder the session works in, for example its worktree |
+| Right-click → **Stop Session** | Asks first, then stops it; files and conversation are kept |
 | Filter icon | Switches between this project and all projects |
 
-A notification appears when a session starts waiting for you. On a branch like
-`feat/12-add-billing` the row shows `#12 add-billing`; otherwise it shows the session's name.
+A session running in a terminal outside this VS Code window is listed, but you can only open or
+stop it where it runs.
+
+### States
+
+| State | Meaning |
+|---|---|
+| working | Claude is busy |
+| needs you | Waiting for you, with the reason when Claude Code gives one |
+| ready | Idle, ready for your next message |
+| done, failed, stopped | How a background session ended |
+
+### Row names
+
+On a branch like `feat/12-add-billing` the row shows `#12 add-billing`. Otherwise it shows the
+session's name.
 
 ## Isolated sessions
 
@@ -49,43 +95,55 @@ sessions when `claudeTasks.isolate` is off, or when the project is not a git rep
 
 ## The numbers
 
-- **ctx**: tokens in the context window at the last response. Set `claudeTasks.contextWindow`
-  (for example `200000`) to see a percentage.
-- **tokens**: new input plus output, for the session and its subagents. Cached input is left
-  out because it costs far less; hover a row for the full split.
-- `/clear` starts a new session, so its numbers start from zero.
+- **ctx**: tokens in the context window at the last response. Set `claudeTasks.contextWindow` to
+  see a percentage.
+- **tokens**: new input plus output, for the session and its subagents. Cached input is left out
+  because it costs far less. Hover a row for the full split.
 
-Everything is read from this computer (`claude agents --json` and the logs in
-`~/.claude/projects`). The panel sends nothing and uses no tokens.
+`/clear` starts a new session, so its numbers start from zero.
 
 ## Settings
 
-| Setting | Default | |
+| Setting | Default | What it does |
 |---|---|---|
-| `claudeTasks.claudePath` | `claude` | Command or full path |
-| `claudeTasks.isolate` | `true` | Own worktree and branch for each new session |
-| `claudeTasks.terminalLocation` | `editor` | `editor` tab or terminal `panel` |
-| `claudeTasks.contextWindow` | `0` | Tokens; `0` shows a count instead of a percentage |
-| `claudeTasks.notify` | `true` | Notify when a session needs you |
-| `claudeTasks.refreshSeconds` | `2` | How often to read the state |
+| `claudeTasks.claudePath` | `claude` | The Claude Code command, or its full path |
+| `claudeTasks.terminalLocation` | `editor` | Opens sessions in an `editor` tab or the terminal `panel` |
+| `claudeTasks.contextWindow` | `0` | Context window in tokens, for example `200000`; `0` shows a count instead of a percentage |
+| `claudeTasks.notify` | `true` | Notifies you when a session needs you |
+| `claudeTasks.refreshSeconds` | `2` | Seconds between updates, at least 1 |
+
+## Troubleshooting
+
+- **"Claude Code was not found"**: set `claudeTasks.claudePath` to the output of `which claude`.
+- **A session is missing**: click the filter icon to show all projects.
+- **No token counts**: they appear once the session has a log. The log format is internal to Claude
+  Code, so a new release can break them; if so, please
+  [open an issue](https://github.com/kazemmdev/claude-tasks/issues).
+- **The diff does not open**: turn on VS Code's built-in Git extension.
+
+## Privacy
+
+Everything is read from your computer: session state from `claude agents --json`, and token usage
+from the logs in `~/.claude/projects` (or under `CLAUDE_CONFIG_DIR`, if set). The panel sends
+nothing.
 
 ## Develop
 
+Press F5 in VS Code to run the extension from source.
+
 ```bash
-npm install
 npm test            # unit tests
 npm run test:host   # opens a real VS Code briefly, with an empty profile and a fake claude
-npm run package     # claude-tasks-<version>.vsix
-code --install-extension claude-tasks-1.0.0.vsix
+npm run package     # builds claude-tasks-<version>.vsix
 ```
 
-Press F5 in VS Code to run it from source.
-
-## Next
+## Planned
 
 - 5-hour and weekly plan limits (only the status line receives them).
 - Tokens per subagent (`builder`, `reviewer`, …).
 - A warning when a session passes a token limit you set.
+
+See the [changelog](CHANGELOG.md) for what has shipped.
 
 ## License
 

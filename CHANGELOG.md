@@ -2,9 +2,7 @@
 
 ## Unreleased
 
-- Each new session gets its own git worktree and branch, so sessions no longer share uncommitted
-  changes. Turn it off with `claudeTasks.isolate`.
-- Worktrees inside the main checkout are no longer listed among its changes.
+- Expanded README: install and first steps, what each state means, troubleshooting and privacy.
 
 ## 1.0.0
 
