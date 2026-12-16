@@ -1,8 +1,10 @@
+import { existsSync } from 'node:fs';
 import * as vscode from 'vscode';
-import { cardsOf, describeState, folderOf, inside, labelOf, stateOf, worktreeName, type Card, type Git, type Session, type State } from './model';
+import { branchName, cardsOf, describeState, folderOf, inside, labelOf, stateOf, worktreeName, type Card, type Git, type Session, type State } from './model';
 import { SessionsView, type Action } from './panel';
 import {
-  canIsolate, changes, isDescendant, listAgents, mainCheckout, processParents, readGit, stopBackground, worktreePath, wouldOverwrite,
+  canIsolate, changes, isDescendant, listAgents, mainCheckout, processParents, readGit, removeWorktree, renameBranch,
+  sessionWorktree, stopBackground, takenBranch, waitForExit, worktreePath, type Worktree,
 } from './system';
 import { UsageStore } from './usage';
 
@@ -28,6 +30,7 @@ export function activate(context: vscode.ExtensionContext): Api {
   const usage = new UsageStore();
   const lastState = new Map<string, State>();
   const roots = new Map<string, string>(); // workspace folder -> main checkout
+  const unnamed = new Map<string, { cwd: string; name: string }>(); // new worktrees whose branch needs its name
   let showAll = context.workspaceState.get('showAll', false);
   let timer: NodeJS.Timeout | undefined;
   let running: Promise<void> | undefined;
@@ -54,6 +57,7 @@ export function activate(context: vscode.ExtensionContext): Api {
       });
       return;
     }
+    await nameBranches(found);
     if (!showAll) {
       const mine = await projectRoots();
       found = found.filter((s) => mine.some((root) => inside(s.cwd, root)));
@@ -74,6 +78,17 @@ export function activate(context: vscode.ExtensionContext): Api {
     if (sessions.length) status.show();
     else status.hide();
     await notify(sessions);
+  }
+
+  /** Claude Code calls a new branch worktree-<name>. Renames it once the session runs there. */
+  async function nameBranches(live: Session[]): Promise<void> {
+    for (const [path, { cwd, name }] of unnamed) {
+      if (!live.some((s) => inside(s.cwd, path))) continue;
+      unnamed.delete(path);
+      await renameBranch(cwd, name).catch((err) => {
+        void vscode.window.showWarningMessage(`Could not rename the branch worktree-${name} to ${branchName(name)}: ${(err as Error).message}`);
+      });
+    }
   }
 
   const cards = () => cardsOf(sessions, setting<number>('contextWindow'));
@@ -159,7 +174,8 @@ export function activate(context: vscode.ExtensionContext): Api {
     const path = worktreePath(cwd, name);
     const live = await listAgents(setting('claudePath'));
     if (live.some((s) => inside(s.cwd, path))) return `A session is already working in "${name}".`;
-    if (await wouldOverwrite(cwd, name)) return `The branch worktree-${name} exists without its worktree. Use another name.`;
+    const taken = await takenBranch(cwd, name);
+    if (taken) return `The branch ${taken} already exists. Use another name.`;
     return undefined;
   }
 
@@ -168,8 +184,8 @@ export function activate(context: vscode.ExtensionContext): Api {
     if (!setting<boolean>('isolate') || !(await canIsolate(cwd))) return '';
     const text = given ?? (await vscode.window.showInputBox({
       title: 'New session',
-      prompt: 'What is it for? It gets its own folder and branch with this name. Leave empty for a random name.',
-      placeHolder: 'add-billing',
+      prompt: 'What is it for? It gets its own folder and a branch like feat/add-billing. Start with fix, docs, chore... for another type. Leave empty for a random name.',
+      placeHolder: 'add billing, or fix: login redirect',
     }));
     if (text === undefined) return undefined;
     const problem = await nameProblem(cwd, text);
@@ -177,7 +193,11 @@ export function activate(context: vscode.ExtensionContext): Api {
       void vscode.window.showWarningMessage(problem);
       return undefined;
     }
-    return ` --worktree ${worktreeName(text)}`.trimEnd();
+    const name = worktreeName(text);
+    if (!name) return ' --worktree';
+    const path = worktreePath(cwd, name);
+    if (!existsSync(path)) unnamed.set(path, { cwd, name }); // a reopened worktree keeps its branch
+    return ` --worktree ${name}`;
   }
 
   async function newSession(name?: unknown): Promise<void> {
@@ -203,6 +223,17 @@ export function activate(context: vscode.ExtensionContext): Api {
     void vscode.window.showInformationMessage(`${labelOf(s)} runs in a terminal outside this window.`);
   }
 
+  /** The API of VS Code's Git extension; undefined when it is turned off. */
+  const gitApi = async () => (await vscode.extensions.getExtension('vscode.git')?.activate())?.getAPI(1);
+
+  /** Takes a deleted folder out of the Source Control view, which keeps showing it otherwise. */
+  async function closeRepository(path: string): Promise<void> {
+    const uri = vscode.Uri.file(path);
+    const root = (await gitApi())?.getRepository(uri)?.rootUri;
+    // Only the folder itself: inside an open repository, this finds that one.
+    if (root?.fsPath === uri.fsPath) await vscode.commands.executeCommand('git.close', root);
+  }
+
   /** All uncommitted changes of a session, or those of one file. */
   async function showChanges(s: Session, path?: string): Promise<void> {
     const { root, files: every } = await changes(folderOf(s));
@@ -211,8 +242,7 @@ export function activate(context: vscode.ExtensionContext): Api {
       void vscode.window.showInformationMessage(`${labelOf(s)} has no uncommitted changes${typeof path === 'string' ? ` in ${path}` : ''}.`);
       return;
     }
-    const git = await vscode.extensions.getExtension('vscode.git')?.activate();
-    const api = git?.getAPI(1);
+    const api = await gitApi();
     if (!api) throw new Error("VS Code's Git extension is turned off");
     await api.openRepository(vscode.Uri.file(root)); // it serves the HEAD side of the diff
     const resources = files.map((f) => {
@@ -230,6 +260,15 @@ export function activate(context: vscode.ExtensionContext): Api {
     else await vscode.commands.executeCommand('vscode.openFolder', uri, { forceNewWindow: true });
   }
 
+  /** The worktree that only this session works in. */
+  async function ownWorktree(s: Session): Promise<Worktree | undefined> {
+    const worktree = (await sessionWorktree(s.cwd)) ?? (await sessionWorktree(folderOf(s)));
+    if (!worktree) return undefined;
+    const others = (await listAgents(setting('claudePath'))).filter((o) => o.sessionId !== s.sessionId && o.pid !== s.pid);
+    return others.some((o) => inside(o.cwd, worktree.path)) ? undefined : worktree;
+  }
+
+  /** Stops a session and, when it has its own worktree, discards its changes. */
   async function stopSession(s: Session): Promise<void> {
     const terminal = await terminalOf(s);
     const background = s.kind === 'background' && s.id;
@@ -237,13 +276,25 @@ export function activate(context: vscode.ExtensionContext): Api {
       void vscode.window.showInformationMessage(`${labelOf(s)} runs outside this window. Stop it there.`);
       return;
     }
-    const detail = background
-      ? 'The conversation is kept.'
-      : 'This closes its terminal. Files stay as they are, and `claude --resume` brings the conversation back.';
-    const pick = await vscode.window.showWarningMessage(`Stop ${labelOf(s)}?`, { modal: true, detail }, 'Stop');
-    if (pick !== 'Stop') return;
+    const worktree = await ownWorktree(s);
+    const [discard, keep] = ['Stop and Discard', 'Stop and Keep Changes'];
+    const detail = worktree
+      ? `Discard deletes its folder${worktree.branch ? ` and the branch ${worktree.branch}` : ''}, with ` +
+        `${worktree.files} uncommitted file(s) and ${worktree.commits} commit(s) that no other branch has. ` +
+        `This cannot be undone.\n\n${worktree.path}`
+      : 'Its files stay as they are: it has no worktree of its own, so its changes cannot be told apart from others in the folder.';
+    const pick = await vscode.window.showWarningMessage(
+      `Stop ${labelOf(s)}?`, { modal: true, detail }, ...(worktree ? [discard, keep] : ['Stop']),
+    );
+    if (!pick) return;
     if (background) await stopBackground(setting('claudePath'), s.id!);
     else terminal!.dispose();
+    if (worktree && pick === discard) {
+      // A live session could still write to the folder.
+      if (s.pid && !(await waitForExit(s.pid))) throw new Error(`${labelOf(s)} is still running, so its changes were kept in ${worktree.path}`);
+      await removeWorktree(worktree);
+      await closeRepository(worktree.path);
+    }
     await refresh();
   }
 

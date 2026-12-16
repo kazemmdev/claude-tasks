@@ -1,6 +1,6 @@
 // Runs inside a real VS Code, started by run.ts, against a fake `claude`.
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as vscode from 'vscode';
 import type { Api } from '../../src/extension';
@@ -35,6 +35,8 @@ export async function run(): Promise<void> {
   assert.ok(a && b);
   assert.match(a.cwd, /\.claude\/worktrees\/first-task$/);
   assert.match(b.cwd, /\.claude\/worktrees\/second$/);
+  const branchOf = (id: string) => api.cards().find((c) => c.id === id)?.git?.branch;
+  await until('the branch names', () => branchOf(a.sessionId) === 'feat/first-task' && branchOf(b.sessionId) === 'feat/second');
   await vscode.commands.executeCommand('claudeTasks.openSession', a);
   await until('the first terminal', () => vscode.window.activeTerminal === first);
   await vscode.commands.executeCommand('claudeTasks.openSession', b);
@@ -53,9 +55,30 @@ export async function run(): Promise<void> {
   await until('the changes tab', () =>
     vscode.window.tabGroups.all.some((g) => g.tabs.some((t) => t.label.includes('changes'))));
 
-  // A closed terminal leaves the list.
-  first.dispose();
+  // Stopping a session asks first, then discards its worktree, also from Source Control.
+  const git = (await vscode.extensions.getExtension('vscode.git')!.activate()).getAPI(1);
+  const roots = (): string[] => git.repositories.map((r: { rootUri: vscode.Uri }) => r.rootUri.fsPath);
+  await until('the worktree in Source Control', () => roots().includes(a.cwd));
+  const others = roots().filter((root) => root !== a.cwd);
+  const ask = vscode.window.showWarningMessage;
+  const answer = (pick?: string) => Object.assign(vscode.window, { showWarningMessage: async () => pick });
+  try {
+    answer(undefined);
+    await vscode.commands.executeCommand('claudeTasks.stopSession', a);
+    assert.equal(api.sessions().length, 2);
+    answer('Stop and Discard');
+    await vscode.commands.executeCommand('claudeTasks.stopSession', a);
+  } finally {
+    Object.assign(vscode.window, { showWarningMessage: ask });
+  }
   await until('the first session to go', () => api.sessions().length === 1);
+  assert.equal(existsSync(a.cwd), false);
+  assert.equal(roots().includes(a.cwd), false);
+  for (const root of others) assert.ok(roots().includes(root), `${root} stays open`);
+  assert.equal(existsSync(b.cwd), true);
+
+  // A closed terminal leaves the list, and its worktree stays.
   second.dispose();
   await until('the second session to go', () => api.sessions().length === 0);
+  assert.equal(existsSync(b.cwd), true);
 }

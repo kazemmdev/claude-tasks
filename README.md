@@ -8,7 +8,7 @@ token usage in a single panel.
 ```
 ┃ #12 add-billing
 ┃ ● needs you: input needed
-┃ ⎇ worktree-12-add-billing ↑2
+┃ ⎇ feat/12-add-billing ↑2
 ┃ 3 files changed +200 −47 · 2 commits
 ┃ Context 122k   Tokens 340k
 ┃ [ Terminal ]  [ Changes ]  [ i ]
@@ -62,7 +62,7 @@ Sessions you started yourself with `claude` show up too.
 | Details → a file | Shows that file's diff |
 | Details → **Folder** | Opens the folder the session works in, for example its worktree |
 | Details → **GitHub** | Opens the branch on github.com in your browser, once it is pushed |
-| Details → **Stop** | Asks first, then stops it; files and conversation are kept |
+| Details → **Stop** | Asks first, then stops it and discards its changes, or keeps them if you choose so. See [Isolated sessions](#isolated-sessions) |
 | Filter icon | Switches between this project and all projects |
 
 A session running in a terminal outside this VS Code window is listed, but you can only open or
@@ -85,20 +85,34 @@ session's name.
 ## Isolated sessions
 
 Each new session gets its own [git worktree](https://code.claude.com/docs/en/worktrees): the folder
-`.claude/worktrees/<name>` on the branch `worktree-<name>`. An edit in one session never shows up in
+`.claude/worktrees/<name>` on a branch named `<type>/<name>`. An edit in one session never shows up in
 another, and each card's diff shows only that session's changes.
 
+- The type comes from the first word of the name you give, and is `feat` without one:
+
+  | You type | Branch |
+  |---|---|
+  | `add billing` | `feat/add-billing` |
+  | `fix login redirect` or `fix: login redirect` | `fix/login-redirect` |
+  | `docs/install steps` | `docs/install-steps` |
+
+  Also: `feature`, `bugfix`, `hotfix`, `refactor`, `perf`, `doc`, `test`, `ci`, `build`, `chore`, `style`, `revert`.
+- Claude Code creates the branch as `worktree-<name>`; it is renamed when the session starts. If you leave the
+  name empty, Claude Code picks one and the branch keeps that form.
 - A worktree starts from your remote's default branch, so uncommitted or unpushed work is not in it.
 - It is a fresh checkout: install dependencies there, and list ignored files to copy, such as
   `.env`, in `.worktreeinclude`.
-- Closing the terminal keeps the folder and branch. Use the same name again to go back to them.
+- **Stop and Discard** deletes the folder and its own branch, uncommitted changes and
+  commits included. Any other branch, and what you pushed, stays.
+- **Stop and Keep Changes**, or closing the terminal, keeps the folder and branch. Use the same name again to go back to them.
 - Merge the branch, or open a pull request from it, when the work is ready.
 - The file explorer keeps showing the folder you opened. Use **Details → Folder** to open its
   worktree in a new window.
 - Add `.claude/worktrees/` to your `.gitignore`.
 
 Sessions you start yourself with plain `claude` still share the folder they run in. So do new
-sessions when `claudeTasks.isolate` is off, or when the project is not a git repository with a commit.
+sessions when `claudeTasks.isolate` is off, or when the project is not a git repository with a commit. Stopping
+one of these leaves the files as they are, because its changes cannot be told apart from yours.
 
 ## The numbers
 
