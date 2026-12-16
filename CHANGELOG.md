@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
 
 - Works on Windows: finds a Claude Code installed with npm, matches sessions to projects and terminals.
 
