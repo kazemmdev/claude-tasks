@@ -70,12 +70,12 @@ stop it where it runs.
 
 ### States
 
-| State | Meaning |
-|---|---|
-| working | Claude is busy |
-| needs you | Waiting for you, with the reason when Claude Code gives one |
-| ready | Idle, ready for your next message |
-| done, failed, stopped | How a background session ended |
+| State                 | Meaning                                                     |
+| --------------------- | ----------------------------------------------------------- |
+| working               | Claude is busy                                              |
+| needs you             | Waiting for you, with the reason when Claude Code gives one |
+| ready                 | Idle, ready for your next message                           |
+| done, failed, stopped | How a background session ended                              |
 
 ### Card names
 
@@ -116,13 +116,13 @@ while the panel is open.
 
 ## Settings
 
-| Setting | Default | What it does |
-|---|---|---|
-| `claudeTasks.claudePath` | `claude` | The Claude Code command, or its full path |
-| `claudeTasks.terminalLocation` | `editor` | Opens sessions in an `editor` tab or the terminal `panel` |
-| `claudeTasks.contextWindow` | `0` | Context window in tokens, for example `200000`; `0` shows a count instead of a percentage |
-| `claudeTasks.notify` | `true` | Notifies you when a session needs you |
-| `claudeTasks.refreshSeconds` | `2` | Seconds between updates, at least 1 |
+| Setting                        | Default  | What it does                                                                              |
+| ------------------------------ | -------- | ----------------------------------------------------------------------------------------- |
+| `claudeTasks.claudePath`       | `claude` | The Claude Code command, or its full path                                                 |
+| `claudeTasks.terminalLocation` | `editor` | Opens sessions in an `editor` tab or the terminal `panel`                                 |
+| `claudeTasks.contextWindow`    | `0`      | Context window in tokens, for example `200000`; `0` shows a count instead of a percentage |
+| `claudeTasks.notify`           | `true`   | Notifies you when a session needs you                                                     |
+| `claudeTasks.refreshSeconds`   | `2`      | Seconds between updates, at least 1                                                       |
 
 ## Troubleshooting
 
