@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
-  canIsolate, changes, githubUrl, isDescendant, parseBranch, parseNumstat, parseParents, parseStatus, readGit, worktreePath, wouldOverwrite,
+  canIsolate, changes, githubUrl, isDescendant, parseBranch, parseNumstat, parseParents, parseStatus, readGit, removeWorktree, sessionWorktree, waitForExit,
+  worktreePath, wouldOverwrite,
 } from '../src/system';
 
 test('parseStatus', () => {
@@ -83,7 +84,34 @@ test('worktrees keep their changes apart', async () => {
     git('worktree', 'remove', b);
     assert.equal(await wouldOverwrite(repo, 'b'), true);
     assert.equal(await wouldOverwrite(repo, 'c'), false);
+
+    // Discarding a session removes its worktree, locked or not, and its branch. Nothing else.
+    const own = await sessionWorktree(a);
+    assert.deepEqual(own, { checkout: repo, path: a, branch: 'worktree-a', files: 2, commits: 1 });
+    assert.equal(await sessionWorktree(repo), undefined);
+    assert.equal(await sessionWorktree(tmpdir()), undefined);
+    git('worktree', 'lock', a);
+    writeFileSync(join(repo, 'mine.txt'), 'mine');
+    await removeWorktree(own!);
+    assert.equal(existsSync(a), false);
+    assert.equal(git('branch', '--list', 'worktree-a').toString(), '');
+    assert.equal(existsSync(join(repo, 'mine.txt')), true);
+
+    // A branch the session did not get with its worktree outlives it.
+    const c = worktreePath(repo, 'c');
+    git('worktree', 'add', '-q', '-b', 'feat/c', c);
+    const other = await sessionWorktree(c);
+    assert.deepEqual(other, { checkout: repo, path: c, branch: undefined, files: 0, commits: 0 });
+    await removeWorktree(other!);
+    assert.equal(existsSync(c), false);
+    assert.match(git('branch', '--list', 'feat/c').toString(), /feat\/c/);
   } finally {
     rmSync(repo, { recursive: true, force: true });
   }
+});
+
+test('waitForExit', async () => {
+  assert.equal(await waitForExit(process.pid, 0), false);
+  const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 200)']);
+  assert.equal(await waitForExit(child.pid!), true);
 });

@@ -1,7 +1,7 @@
 // The commands the extension runs: claude, git and ps. Always execFile, never a shell.
 import { execFile } from 'node:child_process';
 import { existsSync, promises as fs } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { parseAgents, type AgentEntry, type Change, type Commit, type FileChange, type Git } from './model';
 
@@ -45,6 +45,57 @@ export async function wouldOverwrite(checkout: string, name: string): Promise<bo
   if (existsSync(worktreePath(checkout, name))) return false; // it reopens the worktree
   const { stdout } = await exec('git', ['-C', checkout, 'branch', '--list', `worktree-${name}`], options);
   return stdout.trim() !== '';
+}
+
+/** A worktree under .claude/worktrees, and what is lost when it is removed. */
+export interface Worktree {
+  checkout: string;
+  path: string;
+  /** Its own branch, worktree-<name>. Undefined on any other branch, which outlives the worktree. */
+  branch?: string;
+  files: number;
+  /** Commits that no other branch has. */
+  commits: number;
+}
+
+/** The session worktree that holds dir. Any other folder, the main checkout included: undefined. */
+export async function sessionWorktree(dir: string): Promise<Worktree | undefined> {
+  const git = async (...args: string[]) => (await exec('git', ['-C', dir, ...args], options)).stdout.trim();
+  const path = await git('rev-parse', '--show-toplevel').catch(() => '');
+  if (!path) return undefined;
+  const checkout = await mainCheckout(path);
+  if (path === checkout || dirname(path) !== dirname(worktreePath(checkout, 'x'))) return undefined;
+  const own = `worktree-${basename(path)}`;
+  const current = await git('branch', '--show-current'); // empty when detached
+  const branch = current === own ? own : undefined;
+  const others = branch ? [`--exclude=${branch}`, '--branches'] : ['--branches'];
+  const [{ files }, commits] = await Promise.all([
+    changes(path),
+    git('rev-list', '--count', 'HEAD', '--not', ...others, '--remotes'),
+  ]);
+  return { checkout, path, branch, files: files.length, commits: Number(commits) };
+}
+
+/** Deletes a session's worktree with everything in it, and its own branch. */
+export async function removeWorktree({ checkout, path, branch }: Worktree): Promise<void> {
+  const git = (...args: string[]) => exec('git', ['-C', checkout, ...args], { ...options, timeout: 120_000 }); // node_modules takes a while
+  // Twice: Claude Code locks the worktrees it works in.
+  await git('worktree', 'remove', '--force', '--force', path).catch((err) => {
+    if (existsSync(path)) throw err; // else Claude Code removed it on its way out
+  });
+  if (branch && (await git('branch', '--list', branch)).stdout.trim()) await git('branch', '-D', branch);
+}
+
+/** Waits until a process is gone; false when it is still there after the timeout. */
+export async function waitForExit(pid: number, timeout = 10_000): Promise<boolean> {
+  for (const end = Date.now() + timeout; ; await new Promise((r) => setTimeout(r, 100))) {
+    try {
+      process.kill(pid, 0); // only checks
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ESRCH') return true;
+    }
+    if (Date.now() >= end) return false;
+  }
 }
 
 /** Parses `git status --porcelain -z --no-renames -uall`. A path that ends in / is a nested worktree or repo. */
