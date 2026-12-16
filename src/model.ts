@@ -97,10 +97,19 @@ export function describeState(s: AgentEntry): string {
   return state === 'needsYou' && s.waitingFor ? `needs you: ${s.waitingFor}` : stateText[state];
 }
 
-/** "#12 add-billing" on an issue branch (feat/12-add-billing), else the session's name. */
+/** The folder and branch name Claude Code can use for "Add billing": add-billing. */
+export const worktreeName = (text: string): string =>
+  text.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 50).replace(/^-|-$/g, '');
+
+/**
+ * "#12 add-billing" on an issue branch (feat/12-add-billing), "add-billing" on
+ * the branch of its own worktree (worktree-add-billing), else the session's name.
+ */
 export function labelOf(s: Session): string {
-  const issue = /^[a-z]+\/(\d+)-(.+)$/.exec(s.usage?.branch ?? '');
+  const branch = s.usage?.branch ?? '';
+  const issue = /^(?:[a-z]+\/|worktree-)(\d+)-(.+)$/.exec(branch);
   if (issue) return `#${issue[1]} ${issue[2]}`;
+  if (branch.startsWith('worktree-')) return branch.slice('worktree-'.length);
   return s.name || s.sessionId.slice(0, 8);
 }
 

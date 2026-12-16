@@ -75,6 +75,24 @@ stop it where it runs.
 On a branch like `feat/12-add-billing` the row shows `#12 add-billing`. Otherwise it shows the
 session's name.
 
+## Isolated sessions
+
+Each new session gets its own [git worktree](https://code.claude.com/docs/en/worktrees): the folder
+`.claude/worktrees/<name>` on the branch `worktree-<name>`. An edit in one session never shows up in
+another, and each row's diff shows only that session's changes.
+
+- A worktree starts from your remote's default branch, so uncommitted or unpushed work is not in it.
+- It is a fresh checkout: install dependencies there, and list ignored files to copy, such as
+  `.env`, in `.worktreeinclude`.
+- Closing the terminal keeps the folder and branch. Use the same name again to go back to them.
+- Merge the branch, or open a pull request from it, when the work is ready.
+- The file explorer keeps showing the folder you opened. Use a row's folder icon to open its
+  worktree in a new window.
+- Add `.claude/worktrees/` to your `.gitignore`.
+
+Sessions you start yourself with plain `claude` still share the folder they run in. So do new
+sessions when `claudeTasks.isolate` is off, or when the project is not a git repository with a commit.
+
 ## The numbers
 
 - **ctx**: tokens in the context window at the last response. Set `claudeTasks.contextWindow` to

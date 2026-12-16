@@ -1,5 +1,7 @@
 // Runs inside a real VS Code, started by run.ts, against a fake `claude`.
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import * as vscode from 'vscode';
 import type { Api } from '../../src/extension';
 
@@ -18,23 +20,32 @@ export async function run(): Promise<void> {
   await vscode.commands.executeCommand('claudeTasks.sessions.focus');
   assert.deepEqual(api.sessions(), []);
 
-  // Two sessions, each in its own terminal.
-  await vscode.commands.executeCommand('claudeTasks.newSession');
+  // Two sessions, each in its own terminal and worktree.
+  await vscode.commands.executeCommand('claudeTasks.newSession', 'First task');
   await until('the first session', () => api.sessions().length === 1);
   const first = vscode.window.activeTerminal;
-  await vscode.commands.executeCommand('claudeTasks.newSession');
+  await vscode.commands.executeCommand('claudeTasks.newSession', 'second');
   await until('the second session', () => api.sessions().length === 2);
   const second = vscode.window.activeTerminal;
   assert.ok(first && second && first !== second);
 
   // Opening a session goes to its terminal.
   const [a, b] = api.sessions();
+  assert.ok(a && b);
+  assert.match(a.cwd, /\.claude\/worktrees\/first-task$/);
+  assert.match(b.cwd, /\.claude\/worktrees\/second$/);
   await vscode.commands.executeCommand('claudeTasks.openSession', a);
   await until('the first terminal', () => vscode.window.activeTerminal === first);
   await vscode.commands.executeCommand('claudeTasks.openSession', b);
   await until('the second terminal', () => vscode.window.activeTerminal === second);
 
+  // A worktree in use is not shared with another session.
+  const open = vscode.window.terminals.length;
+  await vscode.commands.executeCommand('claudeTasks.newSession', 'second');
+  assert.equal(vscode.window.terminals.length, open);
+
   // Its changes open as one diff.
+  writeFileSync(join(a.cwd, 'a.txt'), 'three\n');
   await vscode.commands.executeCommand('claudeTasks.showChanges', a);
   await until('the changes tab', () =>
     vscode.window.tabGroups.all.some((g) => g.tabs.some((t) => t.label.includes('changes'))));

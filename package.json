@@ -68,6 +68,11 @@
           "scope": "machine",
           "description": "The Claude Code command, or its full path."
         },
+        "claudeTasks.isolate": {
+          "type": "boolean",
+          "default": true,
+          "description": "Give each new session its own git worktree and branch, so sessions never share uncommitted changes."
+        },
         "claudeTasks.terminalLocation": {
           "type": "string",
           "enum": ["editor", "panel"],

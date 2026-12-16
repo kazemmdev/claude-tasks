@@ -11,7 +11,7 @@ const repo = join(tmp, 'repo');
 const running = join(tmp, 'running');
 for (const dir of [repo, running, join(tmp, 'user', 'User')]) mkdirSync(dir, { recursive: true });
 
-// `claude` alone records its process and waits; `claude agents --json` lists the live ones.
+// `claude --worktree <name>` makes the worktree, records its process and waits; `claude agents --json` lists the live ones.
 const claude = join(tmp, 'claude');
 writeFileSync(claude, `#!${process.execPath}
 const fs = require('fs'), dir = ${JSON.stringify(running)};
@@ -20,6 +20,11 @@ if (process.argv[2] === 'agents') {
     .filter((s) => { try { process.kill(s.pid, 0); return true } catch { return false } });
   console.log(JSON.stringify(live));
 } else {
+  if (process.argv[2] === '--worktree') {
+    const name = process.argv[3], path = process.cwd() + '/.claude/worktrees/' + name;
+    require('child_process').execFileSync('git', ['worktree', 'add', '-q', '-b', 'worktree-' + name, path]);
+    process.chdir(path);
+  }
   const s = { pid: process.pid, cwd: process.cwd(), kind: 'interactive', startedAt: Date.now(), sessionId: 'fake-' + process.pid, status: 'busy' };
   fs.writeFileSync(dir + '/' + process.pid, JSON.stringify(s));
   setInterval(() => {}, 1000);

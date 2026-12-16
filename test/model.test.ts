@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { describe, inside, labelOf, parseAgents, short, stateOf, type Session } from '../src/model';
+import { describe, inside, labelOf, parseAgents, short, stateOf, worktreeName, type Session } from '../src/model';
 
 const session = (s: Partial<Session>): Session => ({ sessionId: 'abcdef123456', cwd: '/p', kind: 'interactive', startedAt: 1, ...s });
 const tokens = { input: 1000, cacheWrite: 2000, cacheRead: 900_000, output: 7000 };
@@ -19,6 +19,8 @@ test('label is the issue on an issue branch, else the name', () => {
   const usage = { main: none, subagents: none, context: 0 };
   assert.equal(labelOf(session({ name: 'x', usage: { ...usage, branch: 'feat/12-add-billing' } })), '#12 add-billing');
   assert.equal(labelOf(session({ name: 'Fix login', usage: { ...usage, branch: 'main' } })), 'Fix login');
+  assert.equal(labelOf(session({ name: 'x', usage: { ...usage, branch: 'worktree-add-billing' } })), 'add-billing');
+  assert.equal(labelOf(session({ name: 'x', usage: { ...usage, branch: 'worktree-12-add-billing' } })), '#12 add-billing');
   assert.equal(labelOf(session({})), 'abcdef12');
 });
 
@@ -39,4 +41,12 @@ test('short and inside', () => {
   assert.deepEqual([999, 1500, 999_600, 4_250_000].map(short), ['999', '2k', '1.0M', '4.3M']);
   assert.equal(inside('/a/b', '/a'), true);
   assert.equal(inside('/ab', '/a'), false);
+});
+
+test('worktreeName is safe to send to a terminal', () => {
+  assert.equal(worktreeName(' #12 Add billing! '), '12-add-billing');
+  assert.equal(worktreeName('x; rm -rf ~'), 'x-rm-rf');
+  assert.equal(worktreeName('--help'), 'help');
+  assert.equal(worktreeName('!?'), '');
+  assert.equal(worktreeName('a'.repeat(49) + ' b'), 'a'.repeat(49));
 });
