@@ -35,6 +35,8 @@ export async function run(): Promise<void> {
   assert.ok(a && b);
   assert.match(a.cwd, /\.claude\/worktrees\/first-task$/);
   assert.match(b.cwd, /\.claude\/worktrees\/second$/);
+  const branchOf = (id: string) => api.cards().find((c) => c.id === id)?.git?.branch;
+  await until('the branch names', () => branchOf(a.sessionId) === 'feat/first-task' && branchOf(b.sessionId) === 'feat/second');
   await vscode.commands.executeCommand('claudeTasks.openSession', a);
   await until('the first terminal', () => vscode.window.activeTerminal === first);
   await vscode.commands.executeCommand('claudeTasks.openSession', b);

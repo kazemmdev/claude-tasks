@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
-  canIsolate, changes, githubUrl, isDescendant, parseBranch, parseNumstat, parseParents, parseStatus, readGit, removeWorktree, sessionWorktree, waitForExit,
-  worktreePath, wouldOverwrite,
+  canIsolate, changes, githubUrl, isDescendant, parseBranch, parseNumstat, parseParents, parseStatus, readGit, removeWorktree, renameBranch, sessionWorktree,
+  takenBranch, waitForExit, worktreePath,
 } from '../src/system';
 
 test('parseStatus', () => {
@@ -80,10 +80,25 @@ test('worktrees keep their changes apart', async () => {
     });
     assert.equal(await readGit(tmpdir()), undefined);
 
-    assert.equal(await wouldOverwrite(repo, 'b'), false);
+    // A new worktree's branch gets a proper name. A leftover one blocks the name only if it holds work.
+    await renameBranch(repo, 'b');
+    const current = () => git('-C', b, 'branch', '--show-current').toString().trim();
+    assert.equal(current(), 'feat/b');
+    assert.equal((await sessionWorktree(b))?.branch, 'feat/b');
+    assert.equal(await takenBranch(repo, 'b'), undefined); // reopens
+    assert.equal(await takenBranch(repo, 'feat-b'), 'feat/b'); // checked out in b
     git('worktree', 'remove', b);
-    assert.equal(await wouldOverwrite(repo, 'b'), true);
-    assert.equal(await wouldOverwrite(repo, 'c'), false);
+    assert.equal(await takenBranch(repo, 'b'), undefined); // empty
+    git('worktree', 'add', '-q', '-b', 'worktree-b', b);
+    await renameBranch(repo, 'b');
+    assert.equal(current(), 'feat/b');
+    git('-C', b, 'commit', '-q', '--allow-empty', '-m', 'work');
+    git('worktree', 'remove', b);
+    assert.equal(await takenBranch(repo, 'b'), 'feat/b');
+    git('worktree', 'add', '-q', '-b', 'worktree-b', b);
+    await assert.rejects(renameBranch(repo, 'b'), /in use/);
+    assert.equal(current(), 'worktree-b');
+    assert.equal(await takenBranch(repo, 'c'), undefined);
 
     // Discarding a session removes its worktree, locked or not, and its branch. Nothing else.
     const own = await sessionWorktree(a);
@@ -99,12 +114,12 @@ test('worktrees keep their changes apart', async () => {
 
     // A branch the session did not get with its worktree outlives it.
     const c = worktreePath(repo, 'c');
-    git('worktree', 'add', '-q', '-b', 'feat/c', c);
+    git('worktree', 'add', '-q', '-b', 'feat/other', c);
     const other = await sessionWorktree(c);
     assert.deepEqual(other, { checkout: repo, path: c, branch: undefined, files: 0, commits: 0 });
     await removeWorktree(other!);
     assert.equal(existsSync(c), false);
-    assert.match(git('branch', '--list', 'feat/c').toString(), /feat\/c/);
+    assert.match(git('branch', '--list', 'feat/other').toString(), /feat\/other/);
   } finally {
     rmSync(repo, { recursive: true, force: true });
   }

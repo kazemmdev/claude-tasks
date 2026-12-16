@@ -1,9 +1,10 @@
+import { existsSync } from 'node:fs';
 import * as vscode from 'vscode';
-import { cardsOf, describeState, folderOf, inside, labelOf, stateOf, worktreeName, type Card, type Git, type Session, type State } from './model';
+import { branchName, cardsOf, describeState, folderOf, inside, labelOf, stateOf, worktreeName, type Card, type Git, type Session, type State } from './model';
 import { SessionsView, type Action } from './panel';
 import {
-  canIsolate, changes, isDescendant, listAgents, mainCheckout, processParents, readGit, removeWorktree, sessionWorktree,
-  stopBackground, waitForExit, worktreePath, wouldOverwrite, type Worktree,
+  canIsolate, changes, isDescendant, listAgents, mainCheckout, processParents, readGit, removeWorktree, renameBranch,
+  sessionWorktree, stopBackground, takenBranch, waitForExit, worktreePath, type Worktree,
 } from './system';
 import { UsageStore } from './usage';
 
@@ -29,6 +30,7 @@ export function activate(context: vscode.ExtensionContext): Api {
   const usage = new UsageStore();
   const lastState = new Map<string, State>();
   const roots = new Map<string, string>(); // workspace folder -> main checkout
+  const unnamed = new Map<string, { cwd: string; name: string }>(); // new worktrees whose branch needs its name
   let showAll = context.workspaceState.get('showAll', false);
   let timer: NodeJS.Timeout | undefined;
   let running: Promise<void> | undefined;
@@ -55,6 +57,7 @@ export function activate(context: vscode.ExtensionContext): Api {
       });
       return;
     }
+    await nameBranches(found);
     if (!showAll) {
       const mine = await projectRoots();
       found = found.filter((s) => mine.some((root) => inside(s.cwd, root)));
@@ -75,6 +78,17 @@ export function activate(context: vscode.ExtensionContext): Api {
     if (sessions.length) status.show();
     else status.hide();
     await notify(sessions);
+  }
+
+  /** Claude Code calls a new branch worktree-<name>. Renames it once the session runs there. */
+  async function nameBranches(live: Session[]): Promise<void> {
+    for (const [path, { cwd, name }] of unnamed) {
+      if (!live.some((s) => inside(s.cwd, path))) continue;
+      unnamed.delete(path);
+      await renameBranch(cwd, name).catch((err) => {
+        void vscode.window.showWarningMessage(`Could not rename the branch worktree-${name} to ${branchName(name)}: ${(err as Error).message}`);
+      });
+    }
   }
 
   const cards = () => cardsOf(sessions, setting<number>('contextWindow'));
@@ -160,7 +174,8 @@ export function activate(context: vscode.ExtensionContext): Api {
     const path = worktreePath(cwd, name);
     const live = await listAgents(setting('claudePath'));
     if (live.some((s) => inside(s.cwd, path))) return `A session is already working in "${name}".`;
-    if (await wouldOverwrite(cwd, name)) return `The branch worktree-${name} exists without its worktree. Use another name.`;
+    const taken = await takenBranch(cwd, name);
+    if (taken) return `The branch ${taken} already exists. Use another name.`;
     return undefined;
   }
 
@@ -169,8 +184,8 @@ export function activate(context: vscode.ExtensionContext): Api {
     if (!setting<boolean>('isolate') || !(await canIsolate(cwd))) return '';
     const text = given ?? (await vscode.window.showInputBox({
       title: 'New session',
-      prompt: 'What is it for? It gets its own folder and branch with this name. Leave empty for a random name.',
-      placeHolder: 'add-billing',
+      prompt: 'What is it for? It gets its own folder and a branch like feat/add-billing. Start with fix, docs, chore... for another type. Leave empty for a random name.',
+      placeHolder: 'add billing, or fix: login redirect',
     }));
     if (text === undefined) return undefined;
     const problem = await nameProblem(cwd, text);
@@ -178,7 +193,11 @@ export function activate(context: vscode.ExtensionContext): Api {
       void vscode.window.showWarningMessage(problem);
       return undefined;
     }
-    return ` --worktree ${worktreeName(text)}`.trimEnd();
+    const name = worktreeName(text);
+    if (!name) return ' --worktree';
+    const path = worktreePath(cwd, name);
+    if (!existsSync(path)) unnamed.set(path, { cwd, name }); // a reopened worktree keeps its branch
+    return ` --worktree ${name}`;
   }
 
   async function newSession(name?: unknown): Promise<void> {

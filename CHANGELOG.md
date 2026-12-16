@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A named session's branch is called `feat/add-billing` or `fix/login` instead of `worktree-add-billing`.
 - Stopping a session that has its own worktree can discard its changes: the folder and its branch are deleted,
   and it leaves the Source Control view.
 - Sessions are cards now, colored by state, with larger buttons. Those that need you come first.

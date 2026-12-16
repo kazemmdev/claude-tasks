@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cardOf, cardsOf, inside, labelOf, parseAgents, short, stateOf, worktreeName, type Session } from '../src/model';
+import { branchName, cardOf, cardsOf, inside, labelOf, parseAgents, short, stateOf, worktreeName, type Session } from '../src/model';
 
 const session = (s: Partial<Session>): Session => ({ sessionId: 'abcdef123456', cwd: '/p', kind: 'interactive', startedAt: 1, ...s });
 const tokens = { input: 1000, cacheWrite: 2000, cacheRead: 900_000, output: 7000 };
@@ -21,6 +21,9 @@ test('label is the issue on an issue branch, else the name', () => {
   assert.equal(labelOf(session({ name: 'Fix login', usage: { ...usage, branch: 'main' } })), 'Fix login');
   assert.equal(labelOf(session({ name: 'x', usage: { ...usage, branch: 'worktree-add-billing' } })), 'add-billing');
   assert.equal(labelOf(session({ name: 'x', usage: { ...usage, branch: 'worktree-12-add-billing' } })), '#12 add-billing');
+  const cwd = '/p/.claude/worktrees/fix-login';
+  assert.equal(labelOf(session({ name: 'x', cwd, usage: { ...usage, branch: 'fix/login' } })), 'login');
+  assert.equal(labelOf(session({ name: 'x', cwd, usage: { ...usage, branch: 'feat/other' } })), 'x');
   assert.equal(labelOf(session({})), 'abcdef12');
 });
 
@@ -55,6 +58,17 @@ test('short and inside', () => {
   assert.deepEqual([999, 1500, 999_600, 4_250_000].map(short), ['999', '2k', '1.0M', '4.3M']);
   assert.equal(inside('/a/b', '/a'), true);
   assert.equal(inside('/ab', '/a'), false);
+});
+
+test('branchName', () => {
+  const branch = (text: string) => branchName(worktreeName(text));
+  assert.equal(branch('Add billing'), 'feat/add-billing');
+  assert.equal(branch('#12 Add billing'), 'feat/12-add-billing');
+  assert.equal(branch('fix stop session'), 'fix/stop-session');
+  assert.equal(branch('docs: README'), 'docs/readme');
+  assert.equal(branch('feat/add-billing'), 'feat/add-billing');
+  assert.equal(branch('fixture cleanup'), 'feat/fixture-cleanup');
+  assert.equal(branch('fix'), 'feat/fix');
 });
 
 test('worktreeName is safe to send to a terminal', () => {
