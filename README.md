@@ -9,6 +9,8 @@ live state and token usage.
 ○ Fix login          ready · ctx 44k · 95k tokens
 ```
 
+Unofficial: not affiliated with or endorsed by Anthropic.
+
 Needs VS Code 1.90+, Claude Code on your `PATH`, and macOS or Linux.
 
 ## Use
@@ -65,3 +67,7 @@ Press F5 in VS Code to run it from source.
 - 5-hour and weekly plan limits (only the status line receives them).
 - Tokens per subagent (`builder`, `reviewer`, …).
 - A warning when a session passes a token limit you set.
+
+## License
+
+[MIT](LICENSE)

@@ -7,3 +7,4 @@ out/test/**
 tsconfig.json
 .gitignore
 CLAUDE.md
+media/icon-marketplace.svg
