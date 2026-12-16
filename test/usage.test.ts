@@ -3,7 +3,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { UsageStore } from '../src/usage';
+import { History, UsageStore } from '../src/usage';
 
 const line = (id: string, output: number, extra = {}) =>
   JSON.stringify({
@@ -42,4 +42,24 @@ test('counts a response once, follows appends, adds subagents', async (t) => {
   u = await store.read('s1');
   assert.equal(u?.main.output, 1);
   assert.equal(await store.read('unknown'), undefined);
+});
+
+test('history counts a response once across logs, subagents included, and follows appends', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'claude-tasks-'));
+  t.after(() => rmSync(root, { recursive: true }));
+  const at = (timestamp: string) => ({ timestamp });
+  const since = Date.parse('2026-01-10T00:00:00Z');
+  mkdirSync(join(root, '-p', 's1', 'subagents'), { recursive: true });
+  mkdirSync(join(root, '-q'));
+  const log = join(root, '-p', 's1.jsonl');
+  writeFileSync(log, line('old', 1, at('2026-01-09T10:00:00Z')) + line('a', 5, at('2026-01-10T10:00:00Z')));
+  writeFileSync(join(root, '-q', 's2.jsonl'), line('a', 5, at('2026-01-10T10:00:00Z')) + line('b', 7, at('2026-01-11T10:00:00Z')));
+  writeFileSync(join(root, '-p', 's1', 'subagents', 'agent-1.jsonl'), line('c', 20, at('2026-01-11T10:00:00Z')));
+
+  const history = new History(root);
+  const outputs = async () => (await history.read(since)).map((r) => r.tokens.output).sort((a, b) => a - b);
+  assert.deepEqual(await outputs(), [5, 7, 20]);
+  appendFileSync(log, line('d', 30, at('2026-01-12T10:00:00Z')));
+  assert.deepEqual(await outputs(), [5, 7, 20, 30]);
+  assert.deepEqual(await new History(join(root, 'missing')).read(since), []);
 });

@@ -23,7 +23,9 @@ button.primary { color: var(--vscode-button-foreground); background: var(--vscod
 button.primary:hover { background: var(--vscode-button-hoverBackground); }
 button.danger { color: var(--vscode-errorForeground); border-color: currentColor; background: transparent; }
 button.danger:hover { background: color-mix(in srgb, var(--vscode-errorForeground) 14%, transparent); }
-button.new { width: 100%; min-height: 38px; margin-bottom: 12px; font-weight: 600; }
+.toolbar { display: flex; gap: 6px; margin-bottom: 12px; }
+.toolbar button { min-height: 38px; flex: none; width: 38px; padding: 0; }
+.toolbar .primary { flex: 1; width: auto; font-weight: 600; }
 button.wide { width: 100%; margin-top: 8px; }
 button.icon { padding: 0; width: 32px; flex: none; background: transparent; color: inherit; }
 button.icon:hover { background: var(--vscode-toolbar-hoverBackground); }
@@ -67,6 +69,11 @@ button.icon:hover { background: var(--vscode-toolbar-hoverBackground); }
 .meter { height: 4px; border-radius: 2px; overflow: hidden; background: var(--line); }
 .bar { display: block; height: 100%; background: var(--vscode-charts-blue); }
 .bar.high { background: var(--vscode-charts-orange); }
+.states { display: flex; flex-wrap: wrap; gap: 6px; }
+.bars { display: grid; grid-template-columns: fit-content(45%) 1fr auto; gap: 4px 8px; }
+.bars li { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; }
+.bars b { text-align: end; font-variant-numeric: tabular-nums; }
+.track .bar { height: 8px; border-radius: 0 4px 4px 0; }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
 .actions button { flex: 1 1 auto; }
 .actions .more { flex: none; width: 34px; padding: 0; }
@@ -91,5 +98,6 @@ table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nu
 th, td { padding: 2px 0 2px 5px; text-align: end; font-weight: normal; }
 th:first-child { padding-left: 0; text-align: start; }
 .tokens { overflow-x: auto; }
+.tokens tbody th { white-space: nowrap; }
 thead { color: var(--vscode-descriptionForeground); }
 .path { overflow-wrap: anywhere; color: var(--vscode-descriptionForeground); }

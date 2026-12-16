@@ -30,6 +30,9 @@ export async function run(): Promise<void> {
   const second = vscode.window.activeTerminal;
   assert.ok(first && second && first !== second);
 
+  // The overview counts them.
+  assert.equal((await api.overview()).states.find((s) => s.state === 'working')?.count, 2);
+
   // Opening a session goes to its terminal.
   const [a, b] = api.sessions();
   assert.ok(a && b);

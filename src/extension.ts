@@ -1,12 +1,12 @@
 import { existsSync } from 'node:fs';
 import * as vscode from 'vscode';
-import { branchName, cardsOf, describeState, folderOf, inside, labelOf, stateOf, worktreeName, type Card, type Git, type Session, type State } from './model';
+import { branchName, cardsOf, describeState, folderOf, inside, labelOf, overviewOf, overviewStart, stateOf, worktreeName, type AgentEntry, type Card, type Git, type Overview, type Session, type State } from './model';
 import { SessionsView, type Action } from './panel';
 import {
   canIsolate, changes, isDescendant, listAgents, mainCheckout, processParents, readGit, removeWorktree, renameBranch,
   sessionWorktree, stopBackground, takenBranch, waitForExit, worktreePath, type Worktree,
 } from './system';
-import { UsageStore } from './usage';
+import { History, UsageStore } from './usage';
 
 const setting = <T>(key: string): T => vscode.workspace.getConfiguration('claudeTasks').get<T>(key)!;
 
@@ -15,6 +15,7 @@ export interface Api {
   refresh(): Promise<void>;
   sessions(): Session[];
   cards(): Card[];
+  overview(): Promise<Overview>;
   /** The panel's own script has started. */
   panelReady(): boolean;
 }
@@ -28,6 +29,8 @@ export function activate(context: vscode.ExtensionContext): Api {
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left);
   status.command = 'claudeTasks.sessions.focus';
   const usage = new UsageStore();
+  const history = new History();
+  let everyone: AgentEntry[] = []; // the sessions of all projects
   const lastState = new Map<string, State>();
   const roots = new Map<string, string>(); // workspace folder -> main checkout
   const unnamed = new Map<string, { cwd: string; name: string }>(); // new worktrees whose branch needs its name
@@ -57,6 +60,7 @@ export function activate(context: vscode.ExtensionContext): Api {
       });
       return;
     }
+    everyone = found;
     await nameBranches(found);
     if (!showAll) {
       const mine = await projectRoots();
@@ -96,6 +100,17 @@ export function activate(context: vscode.ExtensionContext): Api {
   function draw(all = showAll): void {
     sessions = sessions.map((s) => ({ ...s, git: gits.get(folderOf(s)) }));
     view.update({ cards: cards(), showAll: all, message: undefined });
+  }
+
+  /** All projects: sessions by state, and the tokens of the last 30 days. */
+  async function overview(): Promise<Overview> {
+    const now = Date.now();
+    return overviewOf(everyone, await history.read(overviewStart(now)), now);
+  }
+
+  async function showOverview(): Promise<void> {
+    const next = await overview();
+    if (!disposed) view.update({ overview: next });
   }
 
   /** Reads the changes of each session's folder, only while the panel is on screen. */
@@ -305,6 +320,9 @@ export function activate(context: vscode.ExtensionContext): Api {
   /** A button in the panel. It names a session; everything else is looked up here. */
   function onAction(action: Action): void {
     if (action.type === 'new') return void vscode.commands.executeCommand('claudeTasks.newSession');
+    if (action.type === 'overview') {
+      return void showOverview().catch((err) => console.error('[claude-tasks]', err));
+    }
     const s = sessions.find((one) => one.sessionId === action.id);
     switch (action.type) {
       case 'open': return void onSession(openSession)(s);
@@ -341,5 +359,5 @@ export function activate(context: vscode.ExtensionContext): Api {
     { dispose: () => { disposed = true; clearTimeout(timer); } },
   );
   void loop();
-  return { refresh, sessions: () => sessions, cards, panelReady: () => view.ready };
+  return { refresh, sessions: () => sessions, cards, overview, panelReady: () => view.ready };
 }

@@ -1,10 +1,10 @@
 // The Sessions view: a webview with one card per session. The page itself is
 // media/panel.js and media/panel.css; it draws what update() sends and reports clicks.
 import * as vscode from 'vscode';
-import type { Card } from './model';
+import type { Card, Overview } from './model';
 
 export interface Action {
-  type: 'new' | 'open' | 'changes' | 'folder' | 'github' | 'stop';
+  type: 'new' | 'overview' | 'open' | 'changes' | 'folder' | 'github' | 'stop';
   id?: string;
   path?: string;
 }
@@ -13,6 +13,8 @@ interface Content {
   /** Undefined until the first read. */
   cards?: Card[];
   showAll?: boolean;
+  /** Undefined until the overview is opened. */
+  overview?: Overview;
   /** Why there is nothing to show. */
   message?: string;
 }
@@ -99,6 +101,7 @@ export class SessionsView implements vscode.WebviewViewProvider {
 <body>
 <main id="main"></main>
 <dialog id="details" aria-labelledby="details-title"></dialog>
+<dialog id="overview" aria-labelledby="overview-title"></dialog>
 <script src="${file('panel.js')}"></script>
 </body>
 </html>`;

@@ -3,11 +3,13 @@
 const vscode = acquireVsCodeApi();
 const main = document.getElementById('main');
 const dialog = document.getElementById('details');
+const overviewDialog = document.getElementById('overview');
 
 const paths = {
   add: 'M8 3v10M3 8h10',
   terminal: 'M2 3h12v10H2zM4.5 6l2 2-2 2M8.5 10h3',
   diff: 'M8 2v6M5 5h6M5 12h6',
+  chart: 'M2.5 2.5v11h11M5.5 11V8M8.5 11V5M11.5 11V7',
   info: 'M8 7v4M8 4.8v.2M8 1.8a6.2 6.2 0 1 0 0 12.4A6.2 6.2 0 0 0 8 1.8z',
   folder: 'M2 4h4l1.5 1.5H14V13H2z',
   external: 'M9 2.5h4.5V7M13.5 2.5 7.5 8.5M11.5 9.5v4h-9v-9h4',
@@ -21,6 +23,8 @@ let pending = false;
 let pressed = false;
 let openId = vscode.getState()?.openId;
 let drawnDetails = '';
+let overviewTimer;
+let drawnOverview = '';
 const drawn = new Map(); // session id -> { json, element }
 
 function h(tag, props = {}, ...children) {
@@ -157,6 +161,62 @@ dialog.addEventListener('click', (event) => {
   if (event.target === dialog) dialog.close(); // the backdrop
 });
 
+/** Rows of a name, a bar and its value. One measure, so one color and no legend. */
+function bars(items) {
+  return h('ul', { class: 'bars' }, items.map((item) => {
+    const bar = h('span', { class: 'bar' });
+    bar.style.width = `${item.percent}%`;
+    return h('li', { title: `${item.name}: ${item.total} tokens` },
+      h('span', { class: 'clip' }, item.name),
+      h('span', { class: 'track', 'aria-hidden': 'true' }, bar),
+      h('b', {}, item.total));
+  }));
+}
+
+function overviewContent(overview) {
+  return [
+    h('div', { class: 'head' },
+      h('h2', { id: 'overview-title' }, 'Overview'),
+      h('button', { type: 'button', class: 'icon', 'data-key': 'close', 'aria-label': 'Close overview', title: 'Close', onclick: () => overviewDialog.close() }, icon('close'))),
+    h('p', { class: 'muted' }, 'All projects on this computer'),
+    !overview && h('p', { class: 'empty', role: 'status' }, 'Reading usage…'),
+    overview && h('section', {},
+      h('h3', {}, 'Sessions'),
+      overview.states.length
+        ? h('div', { class: 'states' }, overview.states.map((s) => h('span', { class: `pill ${s.state}` }, h('span', { class: 'dot' }), h('span', {}, `${s.count} ${s.text}`))))
+        : h('p', { class: 'muted' }, 'No Claude session is running.')),
+    overview && h('section', { class: 'tokens' },
+      h('h3', {}, 'Tokens'),
+      h('table', {},
+        h('thead', {}, h('tr', {}, ['', 'Total', 'New input', 'Output', 'Cached'].map((t) => h('th', { scope: 'col' }, t)))),
+        h('tbody', {}, overview.periods.map((p) => h('tr', {}, h('th', { scope: 'row' }, p.name), h('td', {}, h('b', {}, p.total)), h('td', {}, p.input), h('td', {}, p.output), h('td', {}, p.cached))))),
+      h('p', { class: 'muted' }, 'Totals leave out cached input.')),
+    overview && h('section', {}, h('h3', {}, 'Last 7 days'), bars(overview.days)),
+    overview?.models.length > 0 && h('section', {}, h('h3', {}, 'Models, last 30 days'), bars(overview.models)),
+  ];
+}
+
+function drawOverview() {
+  const json = JSON.stringify(content.overview) ?? 'reading';
+  if (json === drawnOverview) return;
+  drawnOverview = json;
+  const top = overviewDialog.scrollTop;
+  keepFocus(overviewDialog, () => overviewDialog.replaceChildren(h('div', { class: 'sheet' }, overviewContent(content.overview).filter(Boolean))));
+  overviewDialog.scrollTop = top;
+}
+
+function openOverview() {
+  drawOverview(); // first, so the focus goes to a button in it
+  overviewDialog.showModal();
+  send('overview');
+  overviewTimer = setInterval(() => send('overview'), 10_000);
+}
+
+overviewDialog.addEventListener('close', () => clearInterval(overviewTimer));
+overviewDialog.addEventListener('click', (event) => {
+  if (event.target === overviewDialog) overviewDialog.close(); // the backdrop
+});
+
 /** Runs a redraw and puts the focus back on the control that had it. */
 function keepFocus(root, redraw) {
   const active = root.contains(document.activeElement) ? document.activeElement : undefined;
@@ -185,7 +245,9 @@ function drawDetails() {
   if (!dialog.open) dialog.showModal();
 }
 
-const newButton = button('New session', 'add', () => send('new'), { class: 'primary new' });
+const newButton = button('New session', 'add', () => send('new'), { class: 'primary' });
+const toolbar = h('div', { class: 'toolbar' }, newButton,
+  h('button', { type: 'button', 'aria-label': 'Overview', title: 'Overview: sessions and usage', 'aria-haspopup': 'dialog', onclick: openOverview }, icon('chart')));
 const list = h('ul', { class: 'cards' });
 
 function draw() {
@@ -210,10 +272,11 @@ function draw() {
     const body = cards.length ? list : h('div', { class: 'empty' },
       h('p', {}, content.showAll ? 'No Claude session is running.' : 'No Claude session is running in this project.'),
       h('p', { class: 'muted' }, 'Start one for each task. They work side by side.'));
-    if (main.firstChild !== newButton) main.replaceChildren(newButton, body);
+    if (main.firstChild !== toolbar) main.replaceChildren(toolbar, body);
     else if (main.lastChild !== body) main.lastChild.replaceWith(body);
   }
   drawDetails();
+  if (overviewDialog.open) drawOverview();
 }
 
 // A redraw between press and release would swallow the click, so it waits.

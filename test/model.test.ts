@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { branchName, cardOf, cardsOf, inside, labelOf, parseAgents, short, stateOf, worktreeName, type Session } from '../src/model';
+import { branchName, cardOf, cardsOf, inside, labelOf, overviewOf, parseAgents, short, stateOf, worktreeName, type Session } from '../src/model';
 
 const session = (s: Partial<Session>): Session => ({ sessionId: 'abcdef123456', cwd: '/p', kind: 'interactive', startedAt: 1, ...s });
 const tokens = { input: 1000, cacheWrite: 2000, cacheRead: 900_000, output: 7000 };
@@ -77,4 +77,21 @@ test('worktreeName is safe to send to a terminal', () => {
   assert.equal(worktreeName('--help'), 'help');
   assert.equal(worktreeName('!?'), '');
   assert.equal(worktreeName('a'.repeat(49) + ' b'), 'a'.repeat(49));
+});
+
+test('overview adds up periods, days and models', () => {
+  const now = new Date(2026, 0, 31, 12).getTime();
+  const at = (day: number, hour: number, model: string, output: number) =>
+    ({ time: new Date(2026, 0, day, hour).getTime(), model, tokens: { ...none, output, cacheRead: 5000 } });
+  const o = overviewOf(
+    [session({ status: 'busy' }), session({ status: 'waiting' }), session({ status: 'busy' })],
+    [at(31, 0, 'a', 100), at(30, 23, 'claude-b', 400), at(25, 0, 'a', 200), at(24, 23, 'a', 50), at(2, 0, 'claude-b', 10), at(1, 23, 'b', 999)],
+    now,
+  );
+  assert.deepEqual(o.states.map((s) => [s.text, s.count]), [['needs you', 1], ['working', 2]]);
+  assert.deepEqual(o.periods.map((p) => [p.name, p.total]), [['Today', '100'], ['7 days', '700'], ['30 days', '760']]);
+  assert.deepEqual(o.days.map((d) => d.total), ['200', '0', '0', '0', '0', '400', '100']);
+  assert.deepEqual(o.days.map((d) => d.percent), [50, 0, 0, 0, 0, 100, 25]);
+  assert.deepEqual(o.models.map((m) => [m.name, m.total]), [['b', '410'], ['a', '350']]);
+  assert.deepEqual(overviewOf([], [], now).models, []);
 });
