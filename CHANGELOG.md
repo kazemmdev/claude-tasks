@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Works on Windows: finds a Claude Code installed with npm, matches sessions to projects and terminals.
+
 ## 1.0.0
 
 - Sessions view with live state, context size and tokens per session, subagents included.

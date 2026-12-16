@@ -30,7 +30,7 @@ You need:
 
 - VS Code 1.90 or later
 - [Claude Code](https://code.claude.com/docs), with `claude` on your `PATH`
-- macOS or Linux
+- macOS, Linux or Windows
 - Git, for diffs and worktrees
 
 Install **Claude Tasks** from the Extensions view, or run:
@@ -152,7 +152,8 @@ while the panel is open.
 
 ## Troubleshooting
 
-- **"Claude Code was not found"**: set `claudeTasks.claudePath` to the output of `which claude`.
+- **"Claude Code was not found"**: set `claudeTasks.claudePath` to the output of `which claude`. On Windows, set it
+  to the full path of `claude.exe`; an npm install is found by itself.
 - **A session is missing**: click the filter icon to show all projects.
 - **No token counts**: they appear once the session has a log. The log format is internal to Claude
   Code, so a new release can break them; if so, please

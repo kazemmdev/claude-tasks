@@ -1,7 +1,8 @@
-// The commands the extension runs: claude, git and ps. Always execFile, never a shell.
+// The commands the extension runs: claude, git and ps (PowerShell on Windows). Always execFile, never a shell.
 import { execFile } from 'node:child_process';
 import { existsSync, promises as fs } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { homedir } from 'node:os';
+import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { branchName, parseAgents, type AgentEntry, type Change, type Commit, type FileChange, type Git } from './model';
 
@@ -13,20 +14,48 @@ const options = {
   env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
 };
 
+/**
+ * The program behind the claudePath setting. On Windows, npm puts a claude.cmd on the PATH, which execFile
+ * cannot run: this finds the claude.exe it starts. Nothing found, or another system: the setting itself.
+ */
+export function findClaude(claude: string, env: NodeJS.ProcessEnv = process.env): string {
+  if (process.platform !== 'win32' || /\.exe$/i.test(claude)) return claude;
+  const name = basename(claude).replace(/\.(cmd|ps1)$/i, '');
+  // The install folders come last, for a VS Code that started before they were on the PATH.
+  const dirs = /[\\/]/.test(claude)
+    ? [dirname(claude)]
+    : [...(env.PATH ?? '').split(delimiter), env.APPDATA && join(env.APPDATA, 'npm'), join(env.USERPROFILE || homedir(), '.local', 'bin')];
+  for (const dir of dirs) {
+    if (!dir) continue;
+    const exe = join(dir, `${name}.exe`);
+    if (existsSync(exe)) return exe;
+    const npm = join(dir, 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe');
+    if (existsSync(join(dir, `${name}.cmd`)) && existsSync(npm)) return npm;
+  }
+  return claude;
+}
+
+/** The claudePath setting as typed in a terminal. A quoted path needs & in PowerShell, the default on Windows. */
+export function terminalCommand(claude: string, platform = process.platform): string {
+  if (platform === 'win32') return /^[\w.:\\/-]+$/.test(claude) ? claude : `& '${claude.replaceAll("'", "''")}'`;
+  return /^[\w./-]+$/.test(claude) ? claude : `'${claude.replaceAll("'", `'\\''`)}'`;
+}
+
 export async function listAgents(claude: string): Promise<AgentEntry[]> {
-  const { stdout } = await exec(claude, ['agents', '--json'], options);
+  const { stdout } = await exec(findClaude(claude), ['agents', '--json'], options);
   return parseAgents(stdout);
 }
 
 export async function stopBackground(claude: string, id: string): Promise<void> {
-  await exec(claude, ['stop', id], options);
+  await exec(findClaude(claude), ['stop', id], options);
 }
 
 /** The repo's main checkout, also when dir is one of its worktrees. Not a repo: dir. */
 export async function mainCheckout(dir: string): Promise<string> {
   try {
     const { stdout } = await exec('git', ['-C', dir, 'worktree', 'list', '--porcelain'], options);
-    return /^worktree (.+)$/m.exec(stdout)?.[1] ?? dir;
+    const path = /^worktree (.+)$/m.exec(stdout)?.[1];
+    return path ? resolve(path) : dir; // git writes C:/a on Windows, Node C:\a
   } catch {
     return dir;
   }
@@ -80,8 +109,9 @@ export interface Worktree {
 /** The session worktree that holds dir. Any other folder, the main checkout included: undefined. */
 export async function sessionWorktree(dir: string): Promise<Worktree | undefined> {
   const git = async (...args: string[]) => (await exec('git', ['-C', dir, ...args], options)).stdout.trim();
-  const path = await git('rev-parse', '--show-toplevel').catch(() => '');
-  if (!path) return undefined;
+  const top = await git('rev-parse', '--show-toplevel').catch(() => '');
+  if (!top) return undefined;
+  const path = resolve(top);
   const checkout = await mainCheckout(path);
   if (path === checkout || dirname(path) !== dirname(worktreePath(checkout, 'x'))) return undefined;
   const name = basename(path);
@@ -217,7 +247,7 @@ export async function readGit(dir: string): Promise<Git | undefined> {
   return { ...branch, files, commits, github };
 }
 
-/** Parses `ps -axo pid=,ppid=` into child -> parent. */
+/** Parses lines of `pid ppid` into child -> parent. */
 export function parseParents(out: string): Map<number, number> {
   const parents = new Map<number, number>();
   for (const line of out.split('\n')) {
@@ -228,6 +258,11 @@ export function parseParents(out: string): Map<number, number> {
 }
 
 export async function processParents(): Promise<Map<number, number>> {
+  if (process.platform === 'win32') {
+    const script = 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId)" }';
+    const args = ['-NoProfile', '-NonInteractive', '-Command', script];
+    return parseParents((await exec('powershell.exe', args, { ...options, timeout: 30_000, windowsHide: true })).stdout); // slow at first
+  }
   return parseParents((await exec('ps', ['-axo', 'pid=,ppid='], options)).stdout);
 }
 

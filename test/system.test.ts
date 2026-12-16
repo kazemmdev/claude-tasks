@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import {
-  canIsolate, changes, githubUrl, isDescendant, parseBranch, parseNumstat, parseParents, parseStatus, readGit, removeWorktree, renameBranch, sessionWorktree,
-  takenBranch, waitForExit, worktreePath,
+  canIsolate, changes, findClaude, githubUrl, isDescendant, parseBranch, parseNumstat, parseParents, parseStatus, processParents, readGit, removeWorktree, renameBranch, sessionWorktree,
+  takenBranch, terminalCommand, waitForExit, worktreePath,
 } from '../src/system';
 
 test('parseStatus', () => {
@@ -48,8 +48,38 @@ test('isDescendant', () => {
   assert.equal(isDescendant(10, 30, parents), false);
 });
 
+test('processParents', async () => {
+  assert.equal(isDescendant(process.pid, process.ppid, await processParents()), true);
+});
+
+test('findClaude', { skip: process.platform !== 'win32' }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ct-'));
+  try {
+    const env = { PATH: `C:\\nowhere;${dir}`, USERPROFILE: 'C:\\nowhere' };
+    assert.equal(findClaude('claude', env), 'claude');
+    const exe = join(dir, 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe');
+    mkdirSync(dirname(exe), { recursive: true });
+    for (const file of [exe, join(dir, 'claude.cmd')]) writeFileSync(file, '');
+    assert.equal(findClaude('claude', env), exe);
+    assert.equal(findClaude(join(dir, 'claude.cmd'), {}), exe);
+    assert.equal(findClaude(exe, {}), exe);
+    writeFileSync(join(dir, 'claude.exe'), ''); // the native installer
+    assert.equal(findClaude('claude', env), join(dir, 'claude.exe'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('terminalCommand', () => {
+  assert.equal(terminalCommand('claude', 'win32'), 'claude');
+  assert.equal(terminalCommand('C:\\a\\claude.exe', 'win32'), 'C:\\a\\claude.exe');
+  assert.equal(terminalCommand("C:\\it's me\\claude.exe", 'win32'), "& 'C:\\it''s me\\claude.exe'");
+  assert.equal(terminalCommand('/opt/claude', 'linux'), '/opt/claude');
+  assert.equal(terminalCommand("/it's me/claude", 'linux'), "'/it'\\''s me/claude'");
+});
+
 test('worktrees keep their changes apart', async () => {
-  const repo = realpathSync(mkdtempSync(join(tmpdir(), 'ct-')));
+  const repo = realpathSync.native(mkdtempSync(join(tmpdir(), 'ct-')));
   const git = (...args: string[]) =>
     execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { stdio: 'pipe' });
   try {

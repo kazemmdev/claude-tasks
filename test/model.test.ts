@@ -58,6 +58,13 @@ test('short and inside', () => {
   assert.deepEqual([999, 1500, 999_600, 4_250_000].map(short), ['999', '2k', '1.0M', '4.3M']);
   assert.equal(inside('/a/b', '/a'), true);
   assert.equal(inside('/ab', '/a'), false);
+  assert.equal(inside('/a', '/a'), true);
+  assert.equal(inside('/a', '/a/b'), false);
+  assert.equal(inside('/a/..b', '/a'), true);
+  if (process.platform === 'win32') {
+    assert.equal(inside('C:\\a\\b', 'c:\\a'), true);
+    assert.equal(inside('D:\\a', 'C:\\a'), false);
+  }
 });
 
 test('branchName', () => {

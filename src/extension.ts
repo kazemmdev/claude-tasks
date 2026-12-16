@@ -4,7 +4,7 @@ import { branchName, cardsOf, describeState, folderOf, inside, labelOf, overview
 import { SessionsView, type Action } from './panel';
 import {
   canIsolate, changes, isDescendant, listAgents, mainCheckout, processParents, readGit, removeWorktree, renameBranch,
-  sessionWorktree, stopBackground, takenBranch, waitForExit, worktreePath, type Worktree,
+  sessionWorktree, stopBackground, takenBranch, terminalCommand, waitForExit, worktreePath, type Worktree,
 } from './system';
 import { History, UsageStore } from './usage';
 
@@ -52,10 +52,12 @@ export function activate(context: vscode.ExtensionContext): Api {
     try {
       found = await listAgents(setting('claudePath'));
     } catch (err) {
-      const missing = (err as NodeJS.ErrnoException).code === 'ENOENT';
+      // EINVAL: a .cmd file on Windows, which only a shell can run.
+      const missing = ['ENOENT', 'EINVAL'].includes((err as NodeJS.ErrnoException).code ?? '');
       view.update({
         message: missing
-          ? 'Claude Code was not found. Install it, or set "claudeTasks.claudePath" to its full path.'
+          ? 'Claude Code was not found. Install it, or set "claudeTasks.claudePath" to the full path of ' +
+            (process.platform === 'win32' ? 'claude.exe.' : 'claude.')
           : `Could not read the sessions: ${(err as Error).message}`,
       });
       return;
@@ -175,8 +177,7 @@ export function activate(context: vscode.ExtensionContext): Api {
       location:
         setting('terminalLocation') === 'panel' ? vscode.TerminalLocation.Panel : vscode.TerminalLocation.Editor,
     });
-    const claude = setting<string>('claudePath');
-    terminal.sendText(/^[\w./-]+$/.test(claude) ? claude + args : `'${claude.replaceAll("'", `'\\''`)}'${args}`);
+    terminal.sendText(terminalCommand(setting('claudePath')) + args);
     terminal.show();
     return terminal;
   }

@@ -1,5 +1,6 @@
 // What a session is and how it reads in the panel. No vscode import, so it is
 // tested with plain node.
+import { isAbsolute, relative, sep } from 'node:path';
 
 export type State = 'working' | 'needsYou' | 'ready' | 'done' | 'failed' | 'stopped';
 
@@ -158,7 +159,7 @@ export function labelOf(s: Session): string {
   const issue = /^(?:[a-z]+\/|worktree-)(\d+)-(.+)$/.exec(branch);
   if (issue) return `#${issue[1]} ${issue[2]}`;
   if (branch.startsWith('worktree-')) return branch.slice('worktree-'.length);
-  const folder = /\/\.claude\/worktrees\/([^/]+)/.exec(folderOf(s))?.[1];
+  const folder = /[\\/]\.claude[\\/]worktrees[\\/]([^\\/]+)/.exec(folderOf(s))?.[1];
   if (folder && branch === branchName(folder)) return branch.slice(branch.indexOf('/') + 1);
   return s.name || s.sessionId.slice(0, 8);
 }
@@ -175,9 +176,10 @@ export function contextText(tokens: number, contextWindow: number): string {
   return contextWindow > 0 ? `${Math.round((tokens / contextWindow) * 100)}%` : short(tokens);
 }
 
-/** Is dir the folder root, or inside it? */
+/** Is dir the folder root, or inside it? On Windows, case does not count: VS Code writes c:\, Claude Code C:\. */
 export function inside(dir: string, root: string): boolean {
-  return dir === root || dir.startsWith(root.endsWith('/') ? root : root + '/');
+  const path = relative(root, dir);
+  return path !== '..' && !path.startsWith(`..${sep}`) && !isAbsolute(path); // absolute: another drive
 }
 
 /** What the panel draws for one session. media/panel.js reads it. */
