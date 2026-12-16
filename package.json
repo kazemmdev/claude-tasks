@@ -1,0 +1,107 @@
+{
+  "name": "claude-tasks",
+  "displayName": "Claude Tasks",
+  "description": "Run several Claude Code sessions side by side: one terminal each, with live state and token usage.",
+  "version": "0.1.0",
+  "publisher": "kazemmdev",
+  "private": true,
+  "license": "UNLICENSED",
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["Other"],
+  "main": "./out/src/extension.js",
+  "activationEvents": ["onStartupFinished"],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Claude Tasks starts Claude Code in the workspace folder."
+    },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [{ "id": "claudeTasks", "title": "Claude Tasks", "icon": "media/icon.svg" }]
+    },
+    "views": {
+      "claudeTasks": [{ "id": "claudeTasks.sessions", "name": "Sessions", "icon": "media/icon.svg" }]
+    },
+    "viewsWelcome": [
+      {
+        "view": "claudeTasks.sessions",
+        "contents": "No Claude session is running in this project.\n[New session](command:claudeTasks.newSession)"
+      }
+    ],
+    "commands": [
+      { "command": "claudeTasks.newSession", "title": "New Session", "category": "Claude Tasks", "icon": "$(add)" },
+      { "command": "claudeTasks.toggleAll", "title": "Show This Project / All Projects", "category": "Claude Tasks", "icon": "$(filter)" },
+      { "command": "claudeTasks.openSession", "title": "Open Terminal", "category": "Claude Tasks", "icon": "$(terminal)" },
+      { "command": "claudeTasks.showChanges", "title": "Show Changes", "category": "Claude Tasks", "icon": "$(diff-multiple)" },
+      { "command": "claudeTasks.openFolder", "title": "Open Folder", "category": "Claude Tasks", "icon": "$(folder-opened)" },
+      { "command": "claudeTasks.stopSession", "title": "Stop Session", "category": "Claude Tasks", "icon": "$(debug-stop)" }
+    ],
+    "menus": {
+      "view/title": [
+        { "command": "claudeTasks.newSession", "when": "view == claudeTasks.sessions", "group": "navigation@1" },
+        { "command": "claudeTasks.toggleAll", "when": "view == claudeTasks.sessions", "group": "navigation@2" }
+      ],
+      "view/item/context": [
+        { "command": "claudeTasks.showChanges", "when": "view == claudeTasks.sessions", "group": "inline@1" },
+        { "command": "claudeTasks.openFolder", "when": "view == claudeTasks.sessions", "group": "inline@2" },
+        { "command": "claudeTasks.openSession", "when": "view == claudeTasks.sessions", "group": "1_open@1" },
+        { "command": "claudeTasks.stopSession", "when": "view == claudeTasks.sessions", "group": "2_stop@1" }
+      ],
+      "commandPalette": [
+        { "command": "claudeTasks.openSession", "when": "false" },
+        { "command": "claudeTasks.showChanges", "when": "false" },
+        { "command": "claudeTasks.openFolder", "when": "false" },
+        { "command": "claudeTasks.stopSession", "when": "false" }
+      ]
+    },
+    "configuration": {
+      "title": "Claude Tasks",
+      "properties": {
+        "claudeTasks.claudePath": {
+          "type": "string",
+          "default": "claude",
+          "scope": "machine",
+          "description": "The Claude Code command, or its full path."
+        },
+        "claudeTasks.terminalLocation": {
+          "type": "string",
+          "enum": ["editor", "panel"],
+          "enumDescriptions": ["A tab in the editor area", "The terminal panel"],
+          "default": "editor",
+          "description": "Where a new session opens."
+        },
+        "claudeTasks.contextWindow": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "description": "Context window in tokens, for example 200000. When set, context is shown as a percentage."
+        },
+        "claudeTasks.notify": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show a notification when a session needs you."
+        },
+        "claudeTasks.refreshSeconds": {
+          "type": "number",
+          "default": 2,
+          "minimum": 1,
+          "description": "How often to read the state of the sessions."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsc -p .",
+    "watch": "tsc -p . --watch",
+    "test": "npm run build && node --test out/test/*.test.js",
+    "test:host": "npm run build && node out/test/host/run.js",
+    "package": "npm run build && npx --yes @vscode/vsce package --skip-license --allow-missing-repository"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/vscode": "1.90.0",
+    "typescript": "^7.0.2"
+  }
+}
