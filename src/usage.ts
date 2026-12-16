@@ -5,7 +5,7 @@
 import { promises as fs } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { addTokens, noTokens, type Tokens, type Usage } from './model';
+import { addTokens, noTokens, type Response, type Tokens, type Usage } from './model';
 
 export const logsRoot = (): string => join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects');
 
@@ -19,9 +19,14 @@ export class LogReader {
 
   private offset = 0;
   private rest = Buffer.alloc(0);
-  private seen = new Map<string, Tokens>();
+  private seen = new Map<string, Response>();
 
   constructor(private readonly path: string) {}
+
+  /** Every response in the log, by message id. */
+  get responses(): ReadonlyMap<string, Response> {
+    return this.seen;
+  }
 
   async update(): Promise<void> {
     const file = await fs.open(this.path, 'r');
@@ -81,8 +86,8 @@ export class LogReader {
       cacheRead: usage.cache_read_input_tokens ?? 0,
       output: usage.output_tokens ?? 0,
     };
-    const before = this.seen.get(message.id) ?? noTokens();
-    this.seen.set(message.id, now);
+    const before = this.seen.get(message.id)?.tokens ?? noTokens();
+    this.seen.set(message.id, { time: Date.parse(entry.timestamp) || 0, model: message.model ?? 'unknown', tokens: now });
     this.tokens = {
       input: this.tokens.input - before.input + now.input,
       cacheWrite: this.tokens.cacheWrite - before.cacheWrite + now.cacheWrite,
@@ -148,5 +153,42 @@ export class UsageStore {
       }),
     );
     return newest?.path;
+  }
+}
+
+/** Every response on this computer, ended sessions and subagents included. */
+export class History {
+  private readers = new Map<string, LogReader>();
+  private running?: Promise<Response[]>;
+
+  constructor(private readonly root = logsRoot()) {}
+
+  /** The responses since a time. Calls made during a read share it. */
+  read(since: number): Promise<Response[]> {
+    this.running ??= this.readAll(since).finally(() => (this.running = undefined));
+    return this.running;
+  }
+
+  private async readAll(since: number): Promise<Response[]> {
+    const names = await fs.readdir(this.root, { recursive: true }).catch(() => [] as string[]);
+    const readers = new Map<string, LogReader>();
+    // A resumed session can repeat responses of the one before it, so ids are unique across logs.
+    const responses = new Map<string, Response>();
+    // One file at a time, so a first read of many logs does not block the other extensions.
+    for (const name of names) {
+      if (!name.endsWith('.jsonl')) continue;
+      const path = join(this.root, name);
+      try {
+        if ((await fs.stat(path)).mtimeMs < since) continue;
+        const reader = this.readers.get(path) ?? new LogReader(path);
+        await reader.update();
+        readers.set(path, reader);
+        for (const [id, response] of reader.responses) if (response.time >= since) responses.set(id, response);
+      } catch {
+        // deleted or unreadable: leave it out
+      }
+    }
+    this.readers = readers;
+    return [...responses.values()];
   }
 }

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Overview: a button next to **New session** shows your sessions by state and the tokens of all projects, by period,
+  day and model.
 - A named session's branch is called `feat/add-billing` or `fix/login` instead of `worktree-add-billing`.
 - Stopping a session that has its own worktree can discard its changes: the folder and its branch are deleted,
   and it leaves the Source Control view.

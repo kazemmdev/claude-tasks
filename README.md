@@ -56,6 +56,7 @@ Sessions you started yourself with `claude` show up too.
 | Action | What it does |
 |---|---|
 | **New session** | Starts Claude in the project's main checkout, even if you have a worktree open |
+| **Overview** (the chart button next to it) | Opens an overlay with how many sessions need you, work or are ready, and your token usage. See [The numbers](#the-numbers) |
 | Click a card, or **Terminal** | Goes to the session's terminal, or attaches to a background session |
 | **Changes** | Shows uncommitted changes, untracked files included, in one diff |
 | **Details** (the **i** button) | Opens an overlay with the changed files, commits, token split and the actions below |
@@ -124,6 +125,10 @@ one of these leaves the files as they are, because its changes cannot be told ap
 - **files and lines**: uncommitted changes, untracked files included.
 - **commits**: commits that the remote's default branch does not have. `↑` and `↓` count commits to push
   and to pull, as of the last fetch.
+
+- **Overview**: all projects on this computer, ended sessions and subagents included. Totals for today, 7 and 30
+  days, a bar for each of the last 7 days, and the split by model. It counts what is still in the logs, and Claude
+  Code deletes old ones. Your plan's limits are not in it.
 
 `/clear` starts a new session, so its token numbers start from zero. Changes are read every few seconds
 while the panel is open.

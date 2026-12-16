@@ -37,6 +37,13 @@ export interface Usage {
   branch?: string;
 }
 
+/** One response of a model, in any session. */
+export interface Response {
+  time: number;
+  model: string;
+  tokens: Tokens;
+}
+
 export interface Change {
   path: string;
   kind: 'added' | 'modified' | 'deleted';
@@ -223,6 +230,59 @@ export function cardOf(s: Session, contextWindow: number): Card {
     };
   }
   return card;
+}
+
+/** One bar: percent is its length against the longest in the list. */
+export interface Bar {
+  name: string;
+  total: string;
+  percent: number;
+}
+
+/** What the overview draws: all sessions on this computer. media/panel.js reads it. */
+export interface Overview {
+  states: { state: State; text: string; count: number }[];
+  periods: { name: string; total: string; input: string; output: string; cached: string }[];
+  days: Bar[];
+  models: Bar[];
+}
+
+/** Midnight, local time, a number of days before now. */
+export function dayStart(now: number, daysAgo = 0): number {
+  const d = new Date(now);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() - daysAgo).getTime();
+}
+
+/** The overview covers 30 days, today included. */
+export const overviewStart = (now: number): number => dayStart(now, 29);
+
+function barsOf(items: { name: string; tokens: number }[]): Bar[] {
+  const most = Math.max(1, ...items.map((i) => i.tokens));
+  return items.map(({ name, tokens }) => ({ name, total: short(tokens), percent: Math.round((tokens / most) * 100) }));
+}
+
+export function overviewOf(agents: AgentEntry[], responses: Response[], now: number): Overview {
+  const recent = responses.filter((r) => r.time >= overviewStart(now));
+  const sum = (from: number, to = Infinity) =>
+    recent.filter((r) => r.time >= from && r.time < to).reduce((total, r) => addTokens(total, r.tokens), noTokens());
+  const period = (name: string, daysAgo: number) => {
+    const t = sum(dayStart(now, daysAgo));
+    return { name, total: short(freshTokens(t)), input: short(t.input + t.cacheWrite), output: short(t.output), cached: short(t.cacheRead) };
+  };
+  const models = new Map<string, number>();
+  for (const r of recent) models.set(r.model, (models.get(r.model) ?? 0) + freshTokens(r.tokens));
+  const day = (daysAgo: number) => ({
+    name: daysAgo ? new Date(dayStart(now, daysAgo)).toLocaleDateString('en-US', { weekday: 'short', day: 'numeric' }) : 'Today',
+    tokens: freshTokens(sum(dayStart(now, daysAgo), dayStart(now, daysAgo - 1))),
+  });
+  return {
+    states: (['needsYou', 'working', 'ready', 'done', 'failed', 'stopped'] as const)
+      .map((state) => ({ state, text: stateText[state], count: agents.filter((a) => stateOf(a) === state).length }))
+      .filter((s) => s.count > 0),
+    periods: [period('Today', 0), period('7 days', 6), period('30 days', 29)],
+    days: barsOf([6, 5, 4, 3, 2, 1, 0].map(day)),
+    models: barsOf([...models].map(([name, tokens]) => ({ name: name.replace(/^claude-/, ''), tokens })).sort((a, b) => b.tokens - a.tokens)),
+  };
 }
 
 /** Sessions that wait for you come first; the rest keep their order. */
