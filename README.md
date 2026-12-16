@@ -33,7 +33,13 @@ You need:
 - macOS or Linux
 - Git, for diffs and worktrees
 
-Build and install from source:
+Install **Claude Tasks** from the Extensions view, or run:
+
+```bash
+code --install-extension kazemmdev.claude-tasks
+```
+
+Or build and install from source:
 
 ```bash
 git clone https://github.com/kazemmdev/claude-tasks.git
@@ -138,6 +144,7 @@ while the panel is open.
 | Setting                        | Default  | What it does                                                                              |
 | ------------------------------ | -------- | ----------------------------------------------------------------------------------------- |
 | `claudeTasks.claudePath`       | `claude` | The Claude Code command, or its full path                                                 |
+| `claudeTasks.isolate`          | `true`   | Gives each new session its own git worktree and branch                                    |
 | `claudeTasks.terminalLocation` | `editor` | Opens sessions in an `editor` tab or the terminal `panel`                                 |
 | `claudeTasks.contextWindow`    | `0`      | Context window in tokens, for example `200000`; `0` shows a count instead of a percentage |
 | `claudeTasks.notify`           | `true`   | Notifies you when a session needs you                                                     |
