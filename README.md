@@ -5,7 +5,7 @@
 Run several Claude Code sessions side by side in VS Code: one terminal each, with live state and
 token usage in a single panel.
 
-```
+```bsah
 ● #10 create-order   working · ctx 76k · 210k tokens
 ◐ #12 add-billing    needs you: input needed · ctx 122k · 340k tokens
 ○ Fix login          ready · ctx 44k · 95k tokens
@@ -49,26 +49,26 @@ Sessions you started yourself with `claude` show up too.
 
 ## Use
 
-| Action | What it does |
-|---|---|
-| **+** | Starts Claude in the project's main checkout, even if you have a worktree open |
-| Click a row | Goes to the session's terminal, or attaches to a background session |
-| Diff icon | Shows uncommitted changes, untracked files included, in one diff |
-| Folder icon | Opens the folder the session works in, for example its worktree |
-| Right-click → **Stop Session** | Asks first, then stops it; files and conversation are kept |
-| Filter icon | Switches between this project and all projects |
+| Action                         | What it does                                                                   |
+| ------------------------------ | ------------------------------------------------------------------------------ |
+| **+**                          | Starts Claude in the project's main checkout, even if you have a worktree open |
+| Click a row                    | Goes to the session's terminal, or attaches to a background session            |
+| Diff icon                      | Shows uncommitted changes, untracked files included, in one diff               |
+| Folder icon                    | Opens the folder the session works in, for example its worktree                |
+| Right-click → **Stop Session** | Asks first, then stops it; files and conversation are kept                     |
+| Filter icon                    | Switches between this project and all projects                                 |
 
 A session running in a terminal outside this VS Code window is listed, but you can only open or
 stop it where it runs.
 
 ### States
 
-| State | Meaning |
-|---|---|
-| working | Claude is busy |
-| needs you | Waiting for you, with the reason when Claude Code gives one |
-| ready | Idle, ready for your next message |
-| done, failed, stopped | How a background session ended |
+| State                 | Meaning                                                     |
+| --------------------- | ----------------------------------------------------------- |
+| working               | Claude is busy                                              |
+| needs you             | Waiting for you, with the reason when Claude Code gives one |
+| ready                 | Idle, ready for your next message                           |
+| done, failed, stopped | How a background session ended                              |
 
 ### Row names
 
@@ -104,13 +104,13 @@ sessions when `claudeTasks.isolate` is off, or when the project is not a git rep
 
 ## Settings
 
-| Setting | Default | What it does |
-|---|---|---|
-| `claudeTasks.claudePath` | `claude` | The Claude Code command, or its full path |
-| `claudeTasks.terminalLocation` | `editor` | Opens sessions in an `editor` tab or the terminal `panel` |
-| `claudeTasks.contextWindow` | `0` | Context window in tokens, for example `200000`; `0` shows a count instead of a percentage |
-| `claudeTasks.notify` | `true` | Notifies you when a session needs you |
-| `claudeTasks.refreshSeconds` | `2` | Seconds between updates, at least 1 |
+| Setting                        | Default  | What it does                                                                              |
+| ------------------------------ | -------- | ----------------------------------------------------------------------------------------- |
+| `claudeTasks.claudePath`       | `claude` | The Claude Code command, or its full path                                                 |
+| `claudeTasks.terminalLocation` | `editor` | Opens sessions in an `editor` tab or the terminal `panel`                                 |
+| `claudeTasks.contextWindow`    | `0`      | Context window in tokens, for example `200000`; `0` shows a count instead of a percentage |
+| `claudeTasks.notify`           | `true`   | Notifies you when a session needs you                                                     |
+| `claudeTasks.refreshSeconds`   | `2`      | Seconds between updates, at least 1                                                       |
 
 ## Troubleshooting
 
