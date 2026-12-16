@@ -1,57 +1,30 @@
-<img src="media/icon.png" alt="" width="96">
-
 # Claude Tasks
 
 Run several Claude Code sessions side by side in VS Code: one terminal each, with live state and
 token usage in a single panel.
 
-```
-┃ #12 add-billing
-┃ ● needs you: input needed
-┃ ⎇ feat/12-add-billing ↑2
-┃ 3 files changed +200 −47 · 2 commits
-┃ Context 122k   Tokens 340k
-┃ [ Terminal ]  [ Changes ]  [ i ]
-```
+<p>
+  <img src="media/screenshots/sessions.png" alt="The sessions panel: one card per session with its state, branch, changes and token usage" width="360">
+  <img src="media/screenshots/overview.png" alt="The overview: session counts, token totals, the last 7 days and usage by model" width="360">
+</p>
 
-- **See who is waiting.** Each card is colored by state, and sessions that need you come first. You get a notification, a badge and a status bar count when a session
-  needs you.
+- **See who is waiting.** Sessions that need you come first, with a notification and a badge.
 - **Jump to it.** Click a card to go to that session's terminal.
-- **Review its work.** Each card shows the branch, changed files, lines and commits. Open the changes as
-  one diff.
-- **Watch the tokens.** Each card shows context size and tokens used, subagents included.
+- **Review its work.** See each session's branch and changes, and open them as one diff.
+- **Watch the tokens.** Context size and tokens per session, and totals for all projects.
 - **Stay local.** The panel makes no network or model calls, so it uses no tokens itself.
-
-Unofficial: not affiliated with or endorsed by Anthropic.
 
 ## Install
 
-You need:
+Install [**Claude Tasks** from the Marketplace](https://marketplace.visualstudio.com/items?itemName=kazemmdev.claude-tasks),
+or search for it in the Extensions view.
 
-- VS Code 1.90 or later
-- [Claude Code](https://code.claude.com/docs), with `claude` on your `PATH`
-- macOS, Linux or Windows
-- Git, for diffs and worktrees
-
-Install **Claude Tasks** from the Extensions view, or run:
-
-```bash
-code --install-extension kazemmdev.claude-tasks
-```
-
-Or build and install from source:
-
-```bash
-git clone https://github.com/kazemmdev/claude-tasks.git
-cd claude-tasks
-npm install
-npm run package
-code --install-extension claude-tasks-*.vsix
-```
+You need VS Code 1.90 or later, [Claude Code](https://code.claude.com/docs) with `claude` on your
+`PATH`, and Git for diffs and worktrees. Works on macOS, Linux and Windows.
 
 ## Get started
 
-1. Open your project folder. The extension stays off until you trust the workspace.
+1. Open your project folder and trust the workspace.
 2. Click the **Claude Tasks** icon in the activity bar.
 3. Click **New session** to start Claude in a new terminal. Repeat for each task.
 
@@ -123,15 +96,13 @@ one of these leaves the files as they are, because its changes cannot be told ap
 
 ## The numbers
 
-- **ctx**: tokens in the context window at the last response. Set `claudeTasks.contextWindow` to
+- **Context**: tokens in the context window at the last response. Set `claudeTasks.contextWindow` to
   see a percentage.
-- **tokens**: new input plus output, for the session and its subagents. Cached input is left out
+- **Tokens**: new input plus output, for the session and its subagents. Cached input is left out
   because it costs far less. Open the details for the full split.
-
-- **files and lines**: uncommitted changes, untracked files included.
-- **commits**: commits that the remote's default branch does not have. `↑` and `↓` count commits to push
+- **Files and lines**: uncommitted changes, untracked files included.
+- **Commits**: commits that the remote's default branch does not have. `↑` and `↓` count commits to push
   and to pull, as of the last fetch.
-
 - **Overview**: all projects on this computer, ended sessions and subagents included. Totals for today, 7 and 30
   days, a bar for each of the last 7 days, and the split by model. It counts what is still in the logs, and Claude
   Code deletes old ones. Your plan's limits are not in it.
@@ -186,4 +157,4 @@ See the [changelog](CHANGELOG.md) for what has shipped.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). Unofficial: not affiliated with or endorsed by Anthropic.
